@@ -13,7 +13,7 @@ SetDateSave on
 !define PG_SERVICE_15 "DEFINITECHPostgreSQL15"
 !define PG_SERVICE_17 "DEFINITECHPostgreSQL17"
 !define PG_SERVICE_18 "DEFINITECHPostgreSQL18"
-!define DATA "$COMMONAPPDATA\DEFINITECH\Network Security"
+Var DataRoot
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -45,7 +45,7 @@ Section "Instalar / reparar"
   File "..\definitech-launcher.exe"
   SetOutPath "$INSTDIR\skills"
   File /r "..\skills\*.*"
-  CreateDirectory "${DATA}\data"
+  CreateDirectory "$DataRoot\DEFINITECH\Network Security\data"
   CreateDirectory "${DATA}\logs"
   nsExec::ExecToLog 'icacls.exe "${DATA}" /inheritance:r /grant:r "*S-1-5-19:(OI)(CI)M" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C'
 
@@ -57,9 +57,9 @@ Section "Instalar / reparar"
   ${EndIf}
   nsExec::ExecToLog 'sc.exe description "${SERVICE}" "Serviço local DEFINITECH Network Security"'
 
-  IfFileExists "$COMMONAPPDATA\DEFINITECH\PostgreSQL\18\data\postgresql.conf" pg18 0
-  IfFileExists "$COMMONAPPDATA\DEFINITECH\PostgreSQL\17\data\postgresql.conf" pg17 0
-  IfFileExists "$COMMONAPPDATA\DEFINITECH\PostgreSQL\15\data\postgresql.conf" pg15 0
+  IfFileExists "$DataRoot\DEFINITECH\PostgreSQL\18\data\postgresql.conf" pg18 0
+  IfFileExists "$DataRoot\DEFINITECH\PostgreSQL\17\data\postgresql.conf" pg17 0
+  IfFileExists "$DataRoot\DEFINITECH\PostgreSQL\15\data\postgresql.conf" pg15 0
   MessageBox MB_ICONSTOP|MB_OK "A instância PostgreSQL DEFINITECH não foi localizada."
   Abort
   pg18:
