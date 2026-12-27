@@ -463,3 +463,13 @@ O serviço ARTEX inicia somente após o serviço PostgreSQL local estar disponí
 ### 20.6 Implementação prevista
 
 Usar `golang.org/x/sys/windows/svc` e `svc/mgr` já fornecidos pela dependência `golang.org/x/sys`. Criar modo serviço no executável e comandos de instalação/remoção controlados pelo NSIS. A UI/launcher não será executada dentro do processo do serviço.
+
+
+## 21. Alerta de dependências frontend
+
+A primeira execução de `npm ci` no runner Windows informou **28 vulnerabilidades transitivas/diretas** no conjunto instalado: 9 moderadas, 16 altas e 3 críticas.
+
+- Nenhuma atualização automática foi executada.
+- `npm audit fix` não será executado automaticamente, pois pode alterar versões e comportamento da aplicação.
+- O workflow agora coleta o relatório detalhado de `npm audit --json` sem falhar apenas pela existência de advisories.
+- A lista de pacotes, caminhos de dependência, versões corrigidas e impacto funcional será analisada antes de propor uma atualização. A correção de vulnerabilidades continuará condicionada à autorização explícita já definida para este projeto.
