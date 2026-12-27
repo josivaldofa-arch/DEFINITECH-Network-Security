@@ -268,6 +268,7 @@ export function UpdateCard() {
   };
 
   const isDocker = info?.mode === "docker";
+  const isInstaller = info?.mode === "installer";
   const hostUpgrade = React.useMemo(
     () =>
       buildDockerHostUpgradeCommand({
@@ -307,6 +308,7 @@ export function UpdateCard() {
   const pct = downloading ? Math.max(progress?.percent ?? 0, 0) : 100;
 
   const binaryUpdateDisabled =
+    isInstaller ||
     checking ||
     networkDirty ||
     savingNetwork ||
@@ -387,7 +389,7 @@ export function UpdateCard() {
               <Badge variant="outline" className="font-mono">
                 {info.os}/{info.arch}
               </Badge>
-              <Badge variant="outline">{isDocker ? "Docker" : t("settings.standalone")}</Badge>
+              <Badge variant="outline">{isDocker ? "Docker" : isInstaller ? "Windows · instalador" : t("settings.standalone")}</Badge>
             </>
           )}
           {info?.latest && (
@@ -615,6 +617,29 @@ export function UpdateCard() {
               </div>
             </div>
           </>
+        ) : isInstaller ? (
+          <div className="space-y-3 rounded-lg border border-primary/30 bg-muted/35 p-4">
+            <p className="text-sm font-medium">Atualizações distribuídas pelo instalador DEFINITECH</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {info?.reason ?? "Use o instalador Windows para atualizar ou reparar esta instalação. Os dados em ProgramData são preservados."}
+            </p>
+            {info?.html_url && (
+              <a href={info.html_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm underline underline-offset-4">
+                {t("settings.changelog")}
+                <ExternalLinkIcon className="size-3.5" />
+              </a>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => check(false)}
+              disabled={checking || busy || restarting}
+            >
+              <RefreshCwIcon className={checking ? "size-4 animate-spin" : "size-4"} />
+              {t("settings.checkUpdates")}
+            </Button>
+          </div>
         ) : (
           <>
             {proxyField}
