@@ -30,11 +30,30 @@ jobs:
       - name: Verify Go toolchain
         run: go version
 
-      - name: Test Windows process isolation
-        run: go test -count=1 -v ./internal/toolguard
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
-      - name: Build ARTEX server
-        run: go build -trimpath -o artex.exe ./cmd/artex
+      - name: Build static frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run build:static
+
+      - name: Stage embedded frontend
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "server/webui/dist" | Out-Null
+          Copy-Item -Path "web/out/." -Destination "server/webui/dist" -Recurse -Force
+
+      - name: Test Windows process isolation
+        run: go test -count=1 -timeout=2m -v ./internal/toolguard
+
+      - name: Build ARTEX server with embedded UI
+        run: go build -tags embedui -trimpath -o artex.exe ./cmd/artex
 
       - name: Verify executable
         shell: pwsh
