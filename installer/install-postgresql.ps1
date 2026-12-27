@@ -19,6 +19,10 @@ function New-RandomSecret {
     try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
     return ([BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant() + 'A!9z')
 }
+function Set-AdminOnlyDirectoryAcl([string]$Path) {
+    & icacls.exe $Path /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /T /C | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Não foi possível restringir o diretório de provisionamento: $Path" }
+}
 function Set-RestrictedFileAcl([string]$Path) {
     & icacls.exe $Path /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' /C | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Não foi possível proteger o arquivo de segredos: $Path" }
@@ -115,6 +119,7 @@ try {
         Write-Output "PostgreSQL $major já configurado; serviço, banco e credenciais validados sem alterações."
         exit 0
     }
+    Set-AdminOnlyDirectoryAcl $ProgramDataRoot
     if ($serviceInfo) {
         if (-not (Test-Path $BootstrapFile)) { throw 'O serviço PostgreSQL dedicado existe sem configuração nem credenciais de provisionamento. Nenhum banco foi alterado.' }
         $bootstrap = Get-Content $BootstrapFile -Raw | ConvertFrom-Json
@@ -173,8 +178,8 @@ try {
             'install_runtimes=1'
         )
         $options | Set-Content -LiteralPath $optionFile -Encoding ASCII
-        Set-RestrictedFileAcl $optionFile
         try {
+            Set-RestrictedFileAcl $optionFile
             Write-Output "Instalando serviço PostgreSQL $serviceName..."
             $argumentLine = '--optionfile "' + $optionFile + '" --mode unattended --unattendedmodeui none'
             $process = Start-Process -FilePath $installerPath -ArgumentList $argumentLine -Wait -PassThru -NoNewWindow
