@@ -79,7 +79,7 @@ function Get-PostgresMajor {
     $os = Get-CimInstance Win32_OperatingSystem
     $build = [int]$os.BuildNumber
     $productType = [int]$os.ProductType
-    if ($build -lt 16299) { throw 'Este instalador exige Windows 10 build 16299 ou superior.' }
+    if ($productType -eq 1 -and $build -lt 16299) { throw 'Este instalador exige Windows 10 build 16299 ou superior.' }
     if ($productType -ne 1 -and $build -lt 14393) { throw 'Windows Server anterior a 2016 não é suportado.' }
     if ($productType -ne 1 -and $build -lt 17763) { return 15 }
     return 17
