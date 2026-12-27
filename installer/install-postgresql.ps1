@@ -17,7 +17,7 @@ function New-RandomSecret {
     $bytes = New-Object byte[] 32
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-    return ([BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant())
+    return ([BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant() + 'A!9z')
 }
 function Set-RestrictedFileAcl([string]$Path) {
     & icacls.exe $Path /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' /C | Out-Null
@@ -91,7 +91,11 @@ try {
     }
     New-Item -ItemType Directory -Force -Path $ProgramDataRoot | Out-Null
     $major = Get-PostgresMajor
-    if ([string]::IsNullOrWhiteSpace($InstallPrefix)) { $InstallPrefix = Join-Path $env:ProgramFiles "DEFINITECH\PostgreSQL\$major" }
+    if ([string]::IsNullOrWhiteSpace($InstallPrefix)) {
+        $programFiles64 = [Environment]::GetEnvironmentVariable('ProgramW6432')
+        if ([string]::IsNullOrWhiteSpace($programFiles64)) { $programFiles64 = $env:ProgramFiles }
+        $InstallPrefix = Join-Path $programFiles64 "DEFINITECH\PostgreSQL\$major"
+    }
     if ([string]::IsNullOrWhiteSpace($DataDirectory)) { $DataDirectory = Join-Path $env:ProgramData "DEFINITECH\PostgreSQL\$major\data" }
     $serviceName = "$ServiceName$major"
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
