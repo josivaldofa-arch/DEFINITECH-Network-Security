@@ -61,10 +61,16 @@ Section "Instalar / reparar"
   Abort
   pg17:
     nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_17}"'
+    Pop $0
     Goto dependency_done
   pg15:
     nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_15}"'
+    Pop $0
   dependency_done:
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP|MB_OK "Não foi possível vincular o serviço DEFINITECH ao PostgreSQL."
+    Abort
+  ${EndIf}
 
   nsExec::ExecToLog 'sc.exe sdset "${SERVICE}" "D:(A;;CCLCSRP;;;BU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"'
   CreateDirectory "$SMPROGRAMS\DEFINITECH"
@@ -85,6 +91,8 @@ Section "Uninstall"
   Sleep 1500
   nsExec::ExecToLog 'sc.exe delete "${SERVICE}"'
   ; Keep the dedicated PostgreSQL engine and its cluster to protect user data.
+  nsExec::ExecToLog 'sc.exe stop "${PG_SERVICE_17}"'
+  nsExec::ExecToLog 'sc.exe stop "${PG_SERVICE_15}"'
   nsExec::ExecToLog 'sc.exe config "${PG_SERVICE_17}" start= demand'
   nsExec::ExecToLog 'sc.exe config "${PG_SERVICE_15}" start= demand'
   Delete "$SMPROGRAMS\DEFINITECH\Network Security.lnk"
