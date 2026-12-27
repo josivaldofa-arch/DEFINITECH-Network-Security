@@ -89,10 +89,12 @@ func runWithContext(sigCtx context.Context, addr, dataDir, proxy string) int {
 	// attempt and roll back if the new build keeps dying. Must run before we open
 	// the stores or bind a port — this may end with "exit and let the start script
 	// relaunch me", and there is no point paying for either first.
-	action, upState := selfupdate.Bootstrap()
-	server.SetBootUpdateState(upState)
-	if action == selfupdate.Restart {
-		return selfupdate.ExitRestart
+	if runtime.GOOS != "windows" && os.Getenv("ARTEX_DISABLE_SELFUPDATE") != "1" {
+		action, upState := selfupdate.Bootstrap()
+		server.SetBootUpdateState(upState)
+		if action == selfupdate.Restart {
+			return selfupdate.ExitRestart
+		}
 	}
 
 	// surface which config file the binary reads (absolute, so `go run`'s relative
@@ -119,8 +121,6 @@ func runWithContext(sigCtx context.Context, addr, dataDir, proxy string) int {
 	}
 	server.SetBootRestoreResult(restoreResult)
 
-	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	ctx, shutdown := shutdownContext(sigCtx)
 	defer shutdown(agent.AbortShutdown)
 
@@ -133,8 +133,10 @@ func runWithContext(sigCtx context.Context, addr, dataDir, proxy string) int {
 	// Surviving this long means a freshly swapped-in build actually works, so drop
 	// the upgrade marker and stop counting attempts. Until it fires, every boot
 	// increments the count and a build that keeps dying gets rolled back.
-	settle := time.AfterFunc(selfupdate.SettleDelay, selfupdate.Settle)
-	defer settle.Stop()
+	if runtime.GOOS != "windows" && os.Getenv("ARTEX_DISABLE_SELFUPDATE") != "1" {
+		settle := time.AfterFunc(selfupdate.SettleDelay, selfupdate.Settle)
+		defer settle.Stop()
+	}
 
 	log.Printf("[config] skill 目录: %s", skillDir)
 	log.Printf("[config] 工具资源限制: %s", toolguard.FromEnv().Summary())
