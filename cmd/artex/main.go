@@ -55,22 +55,31 @@ func main() {
 	if code, handled := dockerproxy.HandleCLI(os.Args[1:]); handled {
 		os.Exit(code)
 	}
+	if handled, code := runWindowsService(); handled {
+		os.Exit(code)
+	}
 	os.Exit(run())
 }
 
 func run() int {
 	var (
-		addr    = flag.String("addr", ":8787", "HTTP listen address")
-		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), "data directory for SQLite stores (default: data/ next to the executable)")
+		addr    = flag.String("addr", "127.0.0.1:8787", "HTTP listen address")
+		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), "data directory")
 		proxy   = flag.String("proxy", "127.0.0.1:8788", "traffic recording proxy address (empty to disable)")
 	)
 	flag.Parse()
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runWithContext(sigCtx, *addr, *dataDir, *proxy)
+}
+
+func runWithContext(sigCtx context.Context, addr, dataDir, proxy string) int {
 
 	// hand the build version to the server package so GET /api/health can report it
 	// to the frontend top bar.
 	server.BuildVersion = version
 
-	printBanner(*addr)
+	printBanner(addr)
 
 	// capture backend logs into the in-memory sink (still to stderr) so the /logs
 	// page can show a live log stream. Do this first, to catch startup logs too.
@@ -103,7 +112,7 @@ func run() int {
 	if abs, err := filepath.Abs(skillDir); err == nil {
 		skillDir = abs
 	}
-	restoreResult, err := server.ApplyPendingRestore(*dataDir, skillDir)
+	restoreResult, err := server.ApplyPendingRestore(dataDir, skillDir)
 	if err != nil {
 		log.Printf("[backup] 恢复文件替换未完成，终止本次启动等待重试：%v", err)
 		return 1
@@ -115,7 +124,7 @@ func run() int {
 	ctx, shutdown := shutdownContext(sigCtx)
 	defer shutdown(agent.AbortShutdown)
 
-	mgr, err := server.NewManager(*dataDir, *proxy)
+	mgr, err := server.NewManager(dataDir, proxy)
 	if err != nil {
 		log.Fatalf("open stores: %v", err)
 	}
@@ -129,16 +138,16 @@ func run() int {
 
 	log.Printf("[config] skill 目录: %s", skillDir)
 	log.Printf("[config] 工具资源限制: %s", toolguard.FromEnv().Summary())
-	srv := server.New(ctx, mgr, skillDir, *dataDir, config.BaseDir())
+	srv := server.New(ctx, mgr, skillDir, dataDir, config.BaseDir())
 	defer srv.Close()
 	httpSrv := &http.Server{
-		Addr:              *addr,
+		Addr:              addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	go func() {
-		log.Printf("ARTEX %s backend listening on %s (data=%s, workers=%d)", version, *addr, *dataDir, mgr.Workers())
+		log.Printf("ARTEX %s backend listening on %s (data=%s, workers=%d)", version, addr, dataDir, mgr.Workers())
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("serve: %v", err)
 		}
