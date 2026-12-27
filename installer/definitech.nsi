@@ -1,7 +1,6 @@
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
-!include "nsDialogs.nsh"
 
 Name "DEFINITECH Network Security"
 OutFile "DEFINITECH-Network-Security-Setup.exe"
@@ -11,49 +10,18 @@ SetCompressor /SOLID zlib
 SetDateSave on
 
 !define SERVICE "DEFINITECHNetworkSecurity"
+!define PG_SERVICE_15 "DEFINITECHPostgreSQL15"
+!define PG_SERVICE_17 "DEFINITECHPostgreSQL17"
 !define DISPLAY "DEFINITECH Network Security"
 !define DATA "$COMMONAPPDATA\DEFINITECH\Network Security"
 
-Var DbDsnInput
-Var DbDsnValue
-
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
-Page custom DatabasePageCreate DatabasePageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "PortugueseBR"
-
-Function DatabasePageCreate
-  IfFileExists "${DATA}\config.json" skip_database_page
-  nsDialogs::Create 1018
-  Pop $0
-  ${If} $0 == error
-    Abort
-  ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 38u "Informe a conexão PostgreSQL local. O PostgreSQL deve estar instalado e ativo. Exemplo: postgres://usuario:senha@127.0.0.1:5432/artex?sslmode=disable"
-  Pop $1
-  ${NSD_CreateText} 0 48u 100% 14u "postgres://artex:SENHA@127.0.0.1:5432/artex?sslmode=disable"
-  Pop $DbDsnInput
-  nsDialogs::Show
-  Return
-skip_database_page:
-  Abort
-FunctionEnd
-
-Function DatabasePageLeave
-  ${NSD_GetText} $DbDsnInput $DbDsnValue
-  ${If} $DbDsnValue == ""
-    MessageBox MB_ICONEXCLAMATION|MB_OK "A conexão PostgreSQL é obrigatória."
-    Abort
-  ${EndIf}
-  ${If} $DbDsnValue == "postgres://artex:SENHA@127.0.0.1:5432/artex?sslmode=disable"
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Substitua o exemplo pela conexão PostgreSQL real."
-    Abort
-  ${EndIf}
-FunctionEnd
 
 Section "Instalar / reparar"
   SetOutPath "$INSTDIR"
@@ -61,28 +29,50 @@ Section "Instalar / reparar"
   Sleep 2000
   nsExec::ExecToLog 'sc.exe delete "${SERVICE}"'
   Sleep 2000
+
   File "artex.exe"
   File "definitech-launcher.exe"
-  CreateDirectory "${DATA}"
-  CreateDirectory "${DATA}\data"
-  CreateDirectory "${DATA}\skills"
-  ${If} $DbDsnValue != ""
-    FileOpen $0 "${DATA}\config.json" w
-    FileWrite $0 '{$\r$\n  "database": {"dsn": "$DbDsnValue"},$\r$\n  "skill_dir": "${DATA}\\skills"$\r$\n}$\r$\n'
-    FileClose $0
+  SetOutPath "$INSTDIR\skills"
+  File /r "skills\*.*"
+
+  SetOutPath "$PLUGINSDIR"
+  File "installer\install-postgresql.ps1"
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-postgresql.ps1" -ProgramDataRoot "${DATA}" -SkillDir "$INSTDIR\skills"'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP|MB_OK "A instalação/configuração do PostgreSQL falhou. O serviço DEFINITECH não será instalado. Consulte o log do instalador."
+    Abort
   ${EndIf}
-  ${If} $DbDsnValue != ""
-    SetOutPath "${DATA}\skills"
-    File /r "skills\*.*"
+
+  CreateDirectory "@@DATA@\data"
+  CreateDirectory "@@DATA@\logs"
+  nsExec::ExecToLog 'icacls.exe "${DATA}" /inheritance:r /grant:r "*S-1-5-19:(OI)(CI)M" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C'
+
+  nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "$\"$INSTDIR\artex.exe$\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "DEFINITECH Network Security"'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP|MB_OK "Não foi possível registrar o serviço DEFINITECH Network Security."
+    Abort
   ${EndIf}
-  nsExec::ExecToLog 'icacls "${DATA}" /inheritance:r /grant:r "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)M" "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"'
-  nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "$\"$INSTDIR\artex.exe$\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "${DISPLAY}"'
   nsExec::ExecToLog 'sc.exe description "${SERVICE}" "Serviço local DEFINITECH Network Security"'
-  nsExec::ExecToLog 'sc.exe sdset "${SERVICE}" "D:(A;;CCLCSW;;;BU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"'
+
+  IfFileExists "$COMMONAPPDATA\DEFINITECH\PostgreSQL\17\data\postgresql.conf" pg17 0
+  IfFileExists "$COMMONAPPDATA\DEFINITECH\PostgreSQL\15\data\postgresql.conf" pg15 0
+  MessageBox MB_ICONSTOP|MB_OK "A instância PostgreSQL DEFINITECH não foi localizada."
+  Abort
+  pg17:
+    nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_17}"'
+    Goto dependency_done
+  pg15:
+    nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_15}"'
+  dependency_done:
+
+  nsExec::ExecToLog 'sc.exe sdset "${SERVICE}" "D:(A;;CCLCSRP;;;BU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"'
   CreateDirectory "$SMPROGRAMS\DEFINITECH"
   CreateShortcut "$SMPROGRAMS\DEFINITECH\Network Security.lnk" "$INSTDIR\definitech-launcher.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\DEFINITECH\Desinstalar.lnk" "$INSTDIR\Uninstall.exe"
+
   nsExec::ExecToLog 'sc.exe start "${SERVICE}"'
 SectionEnd
 
@@ -90,9 +80,12 @@ Section "Uninstall"
   nsExec::ExecToLog 'sc.exe stop "${SERVICE}"'
   Sleep 1500
   nsExec::ExecToLog 'sc.exe delete "${SERVICE}"'
+  ; Keep the dedicated PostgreSQL engine and its cluster to protect user data.
+  nsExec::ExecToLog 'sc.exe config "${PG_SERVICE_17}" start= demand'
+  nsExec::ExecToLog 'sc.exe config "${PG_SERVICE_15}" start= demand'
   Delete "$SMPROGRAMS\DEFINITECH\Network Security.lnk"
   Delete "$SMPROGRAMS\DEFINITECH\Desinstalar.lnk"
   RMDir "$SMPROGRAMS\DEFINITECH"
   RMDir /r "$INSTDIR"
-  ; Dados, configuração, banco e chaves em ProgramData são preservados.
+  ; ProgramData and the dedicated PostgreSQL data cluster are intentionally preserved.
 SectionEnd
