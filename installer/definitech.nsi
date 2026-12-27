@@ -3,7 +3,7 @@ Unicode true
 !include "LogicLib.nsh"
 
 Name "DEFINITECH Network Security"
-OutFile "DEFINITECH-Network-Security-Setup.exe"
+OutFile "..\DEFINITECH-Network-Security-Setup.exe"
 InstallDir "$PROGRAMFILES64\DEFINITECH\Network Security"
 RequestExecutionLevel admin
 SetCompressor /SOLID zlib
@@ -25,7 +25,7 @@ SetDateSave on
 
 Section "Instalar / reparar"
   SetOutPath "$PLUGINSDIR"
-  File "installer\install-postgresql.ps1"
+  File "install-postgresql.ps1"
   nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-postgresql.ps1" -ProgramDataRoot "${DATA}" -SkillDir "$INSTDIR\skills"'
   Pop $0
   ${If} $0 != 0
@@ -40,10 +40,10 @@ Section "Instalar / reparar"
   Sleep 2000
 
   SetOutPath "$INSTDIR"
-  File "artex.exe"
-  File "definitech-launcher.exe"
+  File "..\artex.exe"
+  File "..\definitech-launcher.exe"
   SetOutPath "$INSTDIR\skills"
-  File /r "skills\*.*"
+  File /r "..\skills\*.*"
   CreateDirectory "${DATA}\data"
   CreateDirectory "${DATA}\logs"
   nsExec::ExecToLog 'icacls.exe "${DATA}" /inheritance:r /grant:r "*S-1-5-19:(OI)(CI)M" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C'
