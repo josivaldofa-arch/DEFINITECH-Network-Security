@@ -34,15 +34,15 @@ jobs:
         run: go test -count=1 -v ./internal/toolguard
 
       - name: Build ARTEX server
-        run: go build -trimpath -o build/artex.exe ./cmd/artex
+        run: go build -trimpath -o artex.exe ./cmd/artex
 
       - name: Verify executable
         shell: pwsh
         run: |
-          if (-not (Test-Path "build/artex.exe")) {
+          if (-not (Test-Path "artex.exe")) {
             throw "ARTEX executable was not produced"
           }
-          $file = Get-Item "build/artex.exe"
+          $file = Get-Item "artex.exe"
           if ($file.Length -le 0) {
             throw "ARTEX executable is empty"
           }
