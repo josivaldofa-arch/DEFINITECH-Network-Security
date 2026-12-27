@@ -2,7 +2,7 @@
 
 ## Requisitos
 
-- Windows 10 build 16299 ou superior, Windows 11, Windows Server 2016, 2019, 2022 ou posterior compatível.
+- Windows 10 build 16299 ou superior, Windows 11, Windows Server 2016, 2019, 2022 ou 2025.
 - Windows x64 e privilégios administrativos durante a instalação.
 - Conexão HTTPS com os servidores oficiais da EnterpriseDB durante a primeira instalação.
 - Espaço livre suficiente para o PostgreSQL (o instalador é baixado durante o setup).
@@ -15,7 +15,8 @@ O setup usa o instalador oficial da EnterpriseDB, valida o SHA-256 fixado no có
 
 | Sistema | Versão PostgreSQL | Serviço dedicado |
 |---|---:|---|
-| Windows 10/11 e Windows Server 2019 ou posterior | 17.12-4 | `DEFINITECHPostgreSQL17` |
+| Windows Server 2025 | 18.7-4 | `DEFINITECHPostgreSQL18` |
+| Windows 10/11 e Windows Server 2019/2022 | 17.12-4 | `DEFINITECHPostgreSQL17` |
 | Windows Server 2016 | 15.20-4 | `DEFINITECHPostgreSQL15` |
 
 A instância é isolada das instalações PostgreSQL de outros programas:
