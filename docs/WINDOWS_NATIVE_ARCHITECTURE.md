@@ -414,3 +414,52 @@ O workflow foi ampliado para reproduzir o build de distribuição, não apenas c
 7. Verificar a existência e o tamanho do binário.
 
 O workflow não publica releases. O executável é apenas artefato de CI para validação. O build de instalação ainda exigirá assinatura, PostgreSQL, serviço Windows e testes de instalação/desinstalação.
+
+
+## 20. Serviço Windows, identidade e diretórios de produção
+
+A inspeção de `cmd/artex/main.go`, `config/config.go`, `server/auth.go` e `selfupdate/bootstrap.go` definiu requisitos que precisam ser atendidos antes do instalador:
+
+### 20.1 Separação de serviço e interface
+
+- O backend roda como serviço Windows, sem sessão interativa e sem janela.
+- A interface permanece embutida no executável Go e é aberta pelo launcher no navegador padrão do usuário.
+- O listener da edição Windows deve usar `127.0.0.1:8787` por padrão; não escutar em todas as interfaces.
+- O launcher verifica o serviço, solicita início se estiver parado e aguarda o health endpoint antes de abrir o navegador.
+- O serviço recebe STOP/SHUTDOWN pelo Service Control Manager e cancela o contexto de execução; não depender de Ctrl+C ou sinal POSIX.
+
+### 20.2 Identidade e privilégios
+
+- Serviço principal sob `NT AUTHORITY\LocalService`, não LocalSystem e não Administrador.
+- O serviço não recebe token administrativo permanente.
+- Ações administrativas futuras atravessam helper/broker separado, assinado, de escopo estreito e com elevação pontual aprovada pelo operador.
+- Launcher executa como usuário interativo; não elevar o aplicativo inteiro.
+- O instalador configura permissões de serviço para que usuários locais possam consultar/iniciar o serviço, mas não alterar configuração, binário ou parâmetros.
+
+### 20.3 Diretórios
+
+| Conteúdo | Localização | ACL |
+|---|---|---|
+| Binários, DLLs e frontend embutido | `%ProgramFiles%\DEFINITECH\Network Security\` | Administrators/SYSTEM: modificar; serviço/usuários: leitura e execução |
+| Configuração | `%ProgramData%\DEFINITECH\Network Security\config.json` | Administrators/SYSTEM e identidade do serviço; sem leitura por usuários comuns |
+| Banco/artefatos locais, JWT key e logs | `%ProgramData%\DEFINITECH\Network Security\data\` | Somente serviço, Administrators e SYSTEM |
+| Skills instaladas | `%ProgramData%\DEFINITECH\Network Security\skills\` | Serviço: leitura; escrita somente por instalador/administradores |
+| Cache/temporários | subdiretório temporário protegido em ProgramData | Serviço: controle total; limpeza por política |
+
+O serviço não pode tentar gravar `jwt.key`, `config.json`, logs ou dados ao lado do executável em Program Files. O comando de serviço define explicitamente `ARTEX_CONFIG`, `ARTEX_DATA_DIR` e `ARTEX_SKILL_DIR`; o entrypoint deve usar `ARTEX_DATA_DIR` como default do flag `-data` e passar ProgramData como `keyDir` para `server.New`.
+
+### 20.4 Atualizações
+
+O atualizador interno atual troca `artex.exe` e usa arquivos `.new/.old` no diretório do binário. Isso não é compatível com serviço LocalService e Program Files somente leitura. Na edição Windows:
+- desabilitar self-update do processo de serviço e esconder/bloquear as ações de atualização/rollback internas;
+- atualização, reparo e rollback serão feitos pelo instalador NSIS elevado;
+- o instalador para o serviço, valida assinatura/hash do novo pacote, substitui arquivos, migra configuração de forma explícita e inicia o serviço novamente;
+- dados, JWT key, configuração e PostgreSQL não serão removidos nem atualizados silenciosamente.
+
+### 20.5 Dependência PostgreSQL
+
+O serviço ARTEX inicia somente após o serviço PostgreSQL local estar disponível. O provisionador detecta o nome real do serviço PostgreSQL instalado, configura dependência quando seguro e, adicionalmente, faz retry de conexão com limite e log. Não interrompe nem altera serviços PostgreSQL preexistentes sem identificação inequívoca da instância criada para esta instalação.
+
+### 20.6 Implementação prevista
+
+Usar `golang.org/x/sys/windows/svc` e `svc/mgr` já fornecidos pela dependência `golang.org/x/sys`. Criar modo serviço no executável e comandos de instalação/remoção controlados pelo NSIS. A UI/launcher não será executada dentro do processo do serviço.
