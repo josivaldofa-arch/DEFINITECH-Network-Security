@@ -84,3 +84,15 @@ func TestWindowsManagedProcessCloseTerminatesChild(t *testing.T) {
 		t.Fatal("managed child was not terminated")
 	}
 }
+
+func TestWindowsJobObjectEnforcesAggregateMemoryLimit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res := Run(ctx, Config{MemoryLimitMB: 64, PidsLimit: 4}, child("memory-large"))
+	if !res.MemoryKilled || res.TimedOut {
+		t.Fatalf("expected Job Object memory-limit termination, got %+v", res)
+	}
+	if res.PeakMemoryBytes == 0 {
+		t.Fatalf("expected peak Job Object memory accounting, got %+v", res)
+	}
+}
