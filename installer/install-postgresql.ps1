@@ -49,6 +49,23 @@ function Invoke-Psql([string]$PsqlPath, [string]$Sql, [string]$SuperPassword, [s
     if ($Capture) { return $stdout.Trim() }
     return $null
 }
+function Test-AppDatabase([string]$PsqlPath, $DatabaseConfig) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $PsqlPath
+    $psi.Arguments = '-X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p ' + $DatabaseConfig.port + ' -U ' + $DatabaseConfig.user + ' -d ' + $DatabaseConfig.dbname + ' -c "SELECT 1;"'
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.EnvironmentVariables['PGPASSWORD'] = $DatabaseConfig.password
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $psi
+    if (-not $process.Start()) { throw 'Não foi possível validar a conexão do aplicativo com PostgreSQL.' }
+    $stdout = $process.StandardOutput.ReadToEnd()
+    $stderr = $process.StandardError.ReadToEnd()
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) { throw "A conexão do aplicativo com PostgreSQL falhou: $stderr" }
+}
 function Wait-Postgres([string]$PgBin) {
     $ready = Join-Path $PgBin 'pg_isready.exe'
     for ($i = 0; $i -lt 90; $i++) {
@@ -85,9 +102,13 @@ try {
     if (Test-Path $ConfigFile) {
         if (-not $serviceInfo) { throw 'A configuração existe, mas o serviço PostgreSQL dedicado está ausente. Os dados foram preservados; reparo manual necessário.' }
         if ($service.Status -ne 'Running') { Start-Service -Name $serviceName }
-        Wait-Postgres (Join-Path $InstallPrefix 'bin')
+        $pgBin = Join-Path $InstallPrefix 'bin'
+        Wait-Postgres $pgBin
+        $existingConfig = Get-Content $ConfigFile -Raw | ConvertFrom-Json
+        Test-AppDatabase (Join-Path $pgBin 'psql.exe') $existingConfig.database
         Set-AppDataAcl $ProgramDataRoot
-        Write-Output "PostgreSQL $major já configurado; instância existente preservada."
+        Remove-Item -LiteralPath $BootstrapFile -Force -ErrorAction SilentlyContinue
+        Write-Output "PostgreSQL $major já configurado; serviço, banco e credenciais validados sem alterações."
         exit 0
     }
     if ($serviceInfo) {
@@ -207,6 +228,7 @@ try {
     $json = $config | ConvertTo-Json -Depth 5
     [System.IO.File]::WriteAllText($configTemp, $json, (New-Object System.Text.UTF8Encoding($false)))
     Move-Item -LiteralPath $configTemp -Destination $ConfigFile -Force
+    Test-AppDatabase $psql $config.database
     New-Item -ItemType Directory -Force -Path (Join-Path $ProgramDataRoot 'data'), (Join-Path $ProgramDataRoot 'logs') | Out-Null
     Set-AppDataAcl $ProgramDataRoot
     Remove-Item -LiteralPath $BootstrapFile -Force -ErrorAction SilentlyContinue
