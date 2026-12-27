@@ -62,8 +62,12 @@ func main() {
 }
 
 func run() int {
+	defaultAddr := ":8787"
+	if runtime.GOOS == "windows" {
+		defaultAddr = "127.0.0.1:8787"
+	}
 	var (
-		addr    = flag.String("addr", "127.0.0.1:8787", "HTTP listen address")
+		addr    = flag.String("addr", defaultAddr, "HTTP listen address")
 		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), "data directory")
 		proxy   = flag.String("proxy", "127.0.0.1:8788", "traffic recording proxy address (empty to disable)")
 	)
