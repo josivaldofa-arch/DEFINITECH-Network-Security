@@ -13,6 +13,8 @@ import (
 
 const windowsServiceName = "DEFINITECHNetworkSecurity"
 
+var windowsServiceRun = runWithContext
+
 func runWindowsService() (bool, int) {
 	isService, err := svc.IsWindowsService()
 	if err != nil || !isService {
@@ -32,7 +34,7 @@ func (*artexWindowsService) Execute(_ []string, requests <-chan svc.ChangeReques
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	go func() {
-		done <- runWithContext(ctx, "127.0.0.1:8787", filepath.Join(config.BaseDir(), "data"), "127.0.0.1:8788")
+		done <- windowsServiceRun(ctx, "127.0.0.1:8787", filepath.Join(config.BaseDir(), "data"), "127.0.0.1:8788")
 	}()
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for {
