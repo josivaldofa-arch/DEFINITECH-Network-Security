@@ -87,9 +87,10 @@ jobs:
       - name: Format and check Go sources
         shell: pwsh
         run: |
-          gofmt -w config/config.go cmd/artex cmd/launcher server/update.go internal/toolguard server/mcpstdio.go
-          $files = gofmt -l config/config.go cmd/artex cmd/launcher server/update.go internal/toolguard server/mcpstdio.go
-          if ($files) {
+          $goFiles = @("config/config.go", "server/update.go", "server/mcpstdio.go") + @(Get-ChildItem cmd/artex,cmd/launcher,internal/toolguard -Filter *.go -File -Recurse | ForEach-Object { $_.FullName })
+          foreach ($file in $goFiles) { gofmt -w $file }
+          $files = @($goFiles | ForEach-Object { gofmt -l $_ } | Where-Object { $_ })
+          if ($files.Count -gt 0) {
             $files | Write-Error
             exit 1
           }
@@ -120,7 +121,7 @@ jobs:
           path: |
             artex.exe
             definitech-launcher.exe
-            installer/DEFINITECH-Network-Security-Setup.exe
+            DEFINITECH-Network-Security-Setup.exe
           if-no-files-found: error
           retention-days: 14
 
