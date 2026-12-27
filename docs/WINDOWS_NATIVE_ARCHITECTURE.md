@@ -272,3 +272,86 @@ O LLM nunca recebe o token do serviço nem acesso irrestrito ao processo adminis
 6. **PostgreSQL e instalador:** provisionamento local sem credenciais padrão; NSIS e instalação/desinstalação.
 7. **CI Windows:** testes nativos, integração, smoke, instalação e remoção em runner limpo.
 8. **Matriz funcional:** habilitar apenas ferramentas Windows verificadas; gateway transparente e shell interativo permanecem desabilitados no MVP.
+
+
+## 14. Revisão técnica do executor: detalhes confirmados no código
+
+A leitura integral de `internal/toolguard/runner.go`, `background.go`, `bash.go`, `proc_windows.go`, `cgroup_other.go`, `server/mcpstdio.go` e dos testes atuais confirmou os seguintes pontos:
+
+### 14.1 O executor comum já existe, mas o backend Windows é apenas um fallback
+
+- `Run` centraliza timeout, captura limitada de stdout/stderr, watchdog de memória e encerramento.
+- O caminho Linux associa o processo a cgroup durante a criação quando possível; o caminho não-Linux usa `cmd.Start()` simples.
+- `proc_windows.go` deixa `setProcessGroup` vazio, usa `taskkill /T /F` e deixa `killProcessIDs` sem implementação.
+- Os testes existentes de árvore de processos ignoram Windows; os testes de shell também pulam a sintaxe PowerShell.
+- Assim, a troca correta é implementar o backend Windows em `startCommand`/lifecycle do executor compartilhado, preservando timeout, captura e interface de resultados. Não duplicar um segundo executor.
+
+### 14.2 Processo em segundo plano
+
+O helper de segundo plano é iniciado pelo gerenciador de tarefas e executa novamente o comando via `Run`. Em Linux, o pai pode manter o cgroup aberto para limpeza; no Windows, o caminho atual não tem escopo equivalente. A implementação Windows deve criar o Job Object dentro do helper, associar o shell e descendentes, e depender de `KILL_ON_JOB_CLOSE` quando o helper terminar ou for encerrado. Teste de cancelamento precisa provar que nenhum filho sobrevive ao encerramento do helper.
+
+### 14.3 MCP stdio: processo de longa duração
+
+O cliente MCP usa `exec.Command`, configura stdin/stdout/stderr pipes e chama `cmd.Start()` diretamente; o `Close` encerra somente `c.cmd.Process`. O caminho precisa de um supervisor de processo de longa duração:
+- iniciar o processo suspenso e associá-lo a um Job Object antes de liberar sua thread;
+- manter o handle do Job enquanto o MCP estiver conectado;
+- fechar o Job e aguardar a saída ao desconectar, falhar a inicialização ou cancelar o contexto;
+- limitar stderr e evitar bloqueio de pipes;
+- aplicar o mesmo controle de ambiente, diretório e allowlist de executáveis.
+
+### 14.4 Sequência de inicialização Windows
+
+A sequência segura proposta é:
+
+1. Criar Job Object não nomeado e configurar limites antes de criar o processo.
+2. Criar processo com `CREATE_SUSPENDED`.
+3. Associar o processo ao Job Object.
+4. Se associação falhar, terminar o processo e retornar erro — nunca continuar sem limites.
+5. Retomar a thread primária somente após associação bem-sucedida.
+6. Manter handle aberto durante toda a vida do processo.
+7. Em timeout/cancelamento/erro, chamar `TerminateJobObject` e aguardar o processo; fechar o handle como proteção adicional.
+
+A API de Job Objects associa o processo aos limites e, por padrão, inclui os processos-filhos criados por ele. Limites de memória não contabilizam alocações anteriores à associação; portanto, criar suspenso e associar antes de executar código é requisito, não otimização. Em Windows 10 e Windows Server 2016 ou posteriores, jobs aninhados estão disponíveis; ainda assim, falha de associação por políticas do job pai deve ser tratada como falha fechada, sem fallback desprotegido.
+
+### 14.5 Limites do Job Object
+
+- `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: elimina todos os processos associados quando o último handle do job é fechado.
+- `JOB_OBJECT_LIMIT_ACTIVE_PROCESS`: impõe quantidade máxima de processos ativos.
+- `JOB_OBJECT_LIMIT_JOB_MEMORY`: impõe limite de memória comprometida agregado do job, adequado ao limite por árvore.
+- Consultar contadores do job para registrar pico/uso e motivo de encerramento.
+- Não habilitar breakaway; não permitir que descendentes escapem do job.
+- O timeout continua sendo aplicado por contexto Go; Job Object fornece a garantia de encerramento em árvore.
+
+### 14.6 Dependências já disponíveis
+
+O módulo já depende de `golang.org/x/sys v0.49.0`; portanto, não é necessário adicionar biblioteca externa para chamadas Win32. O backend poderá usar `golang.org/x/sys/windows`, condicionado à confirmação dos tipos e funções existentes nessa versão e aos testes no runner Windows.
+
+## 15. Ajustes de produto e compatibilidade
+
+### 15.1 PostgreSQL
+
+A instalação silenciosa EDB existe, mas exemplos oficiais mostram senha padrão `postgres`; esse padrão não será usado. O instalador DEFINITECH deverá gerar uma senha aleatória, passar o segredo somente ao processo de setup e armazená-lo em arquivo protegido por ACL ou mecanismo de credenciais do Windows. O serviço deve escutar em loopback por padrão. Não assumir que todas as versões do PostgreSQL suportam todas as versões de Windows Server: escolher uma versão de banco com matriz de suporte vigente para cada Windows-alvo e validar na CI.
+
+### 15.2 NSIS
+
+A escolha de NSIS permanece. A licença não é uniforme em todos os módulos: código, plug-ins, documentação e exemplos são em geral zlib/libpng; o módulo bzip2 usa licença bzip2 e o módulo LZMA usa Common Public License 1.0. O instalador DEFINITECH deve usar a compressão zlib no primeiro pacote e registrar as licenças dos componentes incluídos. Plugins externos só entram após auditoria individual.
+
+### 15.3 Testes de compatibilidade obrigatórios
+
+- Windows 10 x64 e Windows 11 x64 em máquinas limpas.
+- Windows Server 2019, 2022 e 2025, quando declarados suportados.
+- Serviço instalado sem sessão interativa; UI iniciada somente na sessão do usuário.
+- Serviço e agente executados por identidades distintas, sem compartilhar token administrativo.
+- PostgreSQL local com autenticação, ACL e escuta loopback.
+- Job Objects em execução normal e sob um Job Object pai (runner/ambiente corporativo); falha de associação deve ser explícita e segura.
+- MCP stdio, Python, Node, shell foreground e background: cancelamento, timeout, árvore de processos, memória, processos ativos e pipes.
+- Instalação, reparo, atualização e desinstalação preservando dados de usuário e nunca removendo PostgreSQL preexistente.
+
+## 16. Referências oficiais verificadas
+
+- Microsoft Learn — [Job Objects](https://learn.microsoft.com/pt-br/windows/win32/procthread/job-objects): limites, herança aos processos-filhos, encerramento conjunto e jobs aninhados.
+- Microsoft Learn — [AssignProcessToJobObject](https://learn.microsoft.com/pt-br/windows/win32/api/jobapi2/nf-jobapi2-assignprocesstojobobject): direitos necessários, aplicação de limites e requisito de associação antes das alocações.
+- Microsoft Learn — [JOB_OBJECT_BASIC_LIMIT_INFORMATION](https://learn.microsoft.com/pt-br/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information): limite de processos ativos.
+- PostgreSQL — [Windows installers](https://www.postgresql.org/download/windows/): instalador EDB, modos gráfico/silencioso e matriz de plataformas testadas.
+- EDB — [Installing PostgreSQL on Windows](https://www.enterprisedb.com/docs/supported-open-source/postgresql/installing/windows): requisitos de instalação e privilégios administrativos.
+- NSIS — [License](https://nsis.sourceforge.io/License): licenças distintas dos módulos de compressão e permissões de uso comercial.
