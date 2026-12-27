@@ -12,7 +12,6 @@ SetDateSave on
 !define SERVICE "DEFINITECHNetworkSecurity"
 !define PG_SERVICE_15 "DEFINITECHPostgreSQL15"
 !define PG_SERVICE_17 "DEFINITECHPostgreSQL17"
-!define DISPLAY "DEFINITECH Network Security"
 !define DATA "$COMMONAPPDATA\DEFINITECH\Network Security"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -24,28 +23,28 @@ SetDateSave on
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 
 Section "Instalar / reparar"
-  SetOutPath "$INSTDIR"
-  nsExec::ExecToLog 'sc.exe stop "${SERVICE}"'
-  Sleep 2000
-  nsExec::ExecToLog 'sc.exe delete "${SERVICE}"'
-  Sleep 2000
-
-  File "artex.exe"
-  File "definitech-launcher.exe"
-  SetOutPath "$INSTDIR\skills"
-  File /r "skills\*.*"
-
   SetOutPath "$PLUGINSDIR"
   File "installer\install-postgresql.ps1"
   nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-postgresql.ps1" -ProgramDataRoot "${DATA}" -SkillDir "$INSTDIR\skills"'
   Pop $0
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP|MB_OK "A instalação/configuração do PostgreSQL falhou. O serviço DEFINITECH não será instalado. Consulte o log do instalador."
+    MessageBox MB_ICONSTOP|MB_OK "A instalação/configuração do PostgreSQL falhou. O serviço DEFINITECH não será substituído. Consulte o log do instalador."
     Abort
   ${EndIf}
 
-  CreateDirectory "@@DATA@\data"
-  CreateDirectory "@@DATA@\logs"
+  ; Only replace application files after PostgreSQL is ready and validated.
+  nsExec::ExecToLog 'sc.exe stop "${SERVICE}"'
+  Sleep 2000
+  nsExec::ExecToLog 'sc.exe delete "${SERVICE}"'
+  Sleep 2000
+
+  SetOutPath "$INSTDIR"
+  File "artex.exe"
+  File "definitech-launcher.exe"
+  SetOutPath "$INSTDIR\skills"
+  File /r "skills\*.*"
+  CreateDirectory "${DATA}\data"
+  CreateDirectory "${DATA}\logs"
   nsExec::ExecToLog 'icacls.exe "${DATA}" /inheritance:r /grant:r "*S-1-5-19:(OI)(CI)M" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C'
 
   nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "$\"$INSTDIR\artex.exe$\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "DEFINITECH Network Security"'
@@ -74,6 +73,11 @@ Section "Instalar / reparar"
   CreateShortcut "$SMPROGRAMS\DEFINITECH\Desinstalar.lnk" "$INSTDIR\Uninstall.exe"
 
   nsExec::ExecToLog 'sc.exe start "${SERVICE}"'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP|MB_OK "Os componentes foram instalados, mas o serviço não iniciou. Verifique o PostgreSQL e os logs em ProgramData."
+    Abort
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"
