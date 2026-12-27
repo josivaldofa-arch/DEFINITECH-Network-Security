@@ -224,7 +224,7 @@ try {
     }
     $databaseOwner = Invoke-Psql $psql "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$AppDatabase';" $bootstrap.superPassword -Capture
     if ([string]::IsNullOrWhiteSpace($databaseOwner)) {
-        Invoke-Psql $psql "CREATE DATABASE $AppDatabase OWNER $AppRole ENCODING 'UTF8';" $bootstrap.superPassword
+        Invoke-Psql $psql "CREATE DATABASE $AppDatabase OWNER $AppRole TEMPLATE template0 ENCODING 'UTF8';" $bootstrap.superPassword
     } elseif ($databaseOwner -ne $AppRole) {
         throw "O banco $AppDatabase já existe, mas pertence a '$databaseOwner'. Nenhuma alteração destrutiva foi executada."
     }
