@@ -250,7 +250,7 @@ func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request) {
 		"rolled_back": boot.RolledBack,
 	}
 	if mode == "installer" {
-		out["reason"] = "Atualizações do Windows são distribuídas pelo instalador assinado da DEFINITECH."
+		out["reason"] = "Atualizações do Windows são distribuídas pelo instalador DEFINITECH."
 	}
 	if mode == "docker" {
 		out["deploy_tag"] = strings.TrimSpace(os.Getenv("ARTEX_TAG"))
