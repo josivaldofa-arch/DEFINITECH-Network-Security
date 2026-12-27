@@ -37,10 +37,13 @@ func runGuardedBashBackground(tc *actool.ToolContext, cfg Config, command string
 		return actool.Errorf("Error: failed to locate background helper: " + err.Error()), nil
 	}
 	var dir string
-	scope := newCgroupScope(cfg.MemoryLimitBytes(), cfg.PidsLimit)
-	if scope != nil {
-		dir = scope.dir
-		scope.CloseFD()
+	var scope *cgroupScope
+	if runtime.GOOS != "windows" {
+		scope = newCgroupScope(cfg.MemoryLimitBytes(), cfg.PidsLimit)
+		if scope != nil {
+			dir = scope.dir
+			scope.CloseFD()
+		}
 	}
 	env := append([]string{}, EnsureTempEnv(tc.WorkingDir, tc.Env)...)
 	// Pass the command as data, not shell syntax in the trampoline.
@@ -121,7 +124,16 @@ func BackgroundHelper(args []string) (exitCode int, handled bool) {
 	if runtime.GOOS == "windows" {
 		group = 0 // Windows terminates the process tree by PID, without a Unix group.
 	}
-	res := run(ctx, cfg, cmd, openCgroupScope(dir), group, os.Stdout)
+	scope := openCgroupScope(dir)
+	if runtime.GOOS == "windows" {
+		// The helper owns its Job Object so killing the helper closes the
+		// handle and atomically terminates every descendant process.
+		scope = newCgroupScope(cfg.MemoryLimitBytes(), cfg.PidsLimit)
+	}
+	if scope != nil {
+		defer scope.Cleanup()
+	}
+	res := run(ctx, cfg, cmd, scope, group, os.Stdout)
 	if res.OutputTruncated {
 		fmt.Fprintln(os.Stderr, outputLimitNote)
 	}
