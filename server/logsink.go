@@ -49,6 +49,15 @@ var logSink = &logSinkT{cap: 3000, subs: map[chan LogLine]struct{}{}, out: os.St
 // (still writing to stderr). Call once at startup, as early as possible.
 func StartLogCapture() { log.SetOutput(logSink) }
 
+// SetLogOutput changes the sink passthrough writer before capture starts. Windows
+// services use a ProgramData log file because they have no interactive stderr.
+func SetLogOutput(out io.Writer) {
+	if out == nil {
+		return
+	}
+	logSink.out = out
+}
+
 // SetDB wires a postgres DB into the sink once (idempotent). It:
 //  1. Restores the last 100 log rows from DB into the ring so the /logs page
 //     shows history immediately after restart.
