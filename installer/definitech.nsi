@@ -24,9 +24,11 @@ SetDateSave on
 Section "Instalar / reparar"
   SetOutPath "$INSTDIR"
   nsExec::ExecToLog 'sc.exe stop "${SERVICE}"'
-  Sleep 1500
-  File "..\artex.exe"
-  File "..\definitech-launcher.exe"
+  Sleep 2000
+  nsExec::ExecToLog 'sc.exe delete "${SERVICE}"'
+  Sleep 2000
+  File "artex.exe"
+  File "definitech-launcher.exe"
   CreateDirectory "${DATA}"
   CreateDirectory "${DATA}\data"
   CreateDirectory "${DATA}\skills"
@@ -36,11 +38,13 @@ Section "Instalar / reparar"
     FileClose $0
   config_exists:
   nsExec::ExecToLog 'icacls "${DATA}" /inheritance:r /grant:r "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)M" "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"'
-  nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "\"$INSTDIR\artex.exe\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "${DISPLAY}"'
+  nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "$\"$INSTDIR\artex.exe$\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "${DISPLAY}"'
   nsExec::ExecToLog 'sc.exe description "${SERVICE}" "Serviço local DEFINITECH Network Security"'
   nsExec::ExecToLog 'sc.exe sdset "${SERVICE}" "D:(A;;CCLCSW;;;BU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"'
   CreateDirectory "$SMPROGRAMS\DEFINITECH"
   CreateShortcut "$SMPROGRAMS\DEFINITECH\Network Security.lnk" "$INSTDIR\definitech-launcher.exe"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\DEFINITECH\Desinstalar.lnk" "$INSTDIR\Uninstall.exe"
   nsExec::ExecToLog 'sc.exe start "${SERVICE}"'
 SectionEnd
 
@@ -49,6 +53,7 @@ Section "Uninstall"
   Sleep 1500
   nsExec::ExecToLog 'sc.exe delete "${SERVICE}"'
   Delete "$SMPROGRAMS\DEFINITECH\Network Security.lnk"
+  Delete "$SMPROGRAMS\DEFINITECH\Desinstalar.lnk"
   RMDir "$SMPROGRAMS\DEFINITECH"
   RMDir /r "$INSTDIR"
   ; Dados, configuração, banco e chaves em ProgramData são preservados.
