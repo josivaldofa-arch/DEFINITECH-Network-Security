@@ -16,6 +16,7 @@ func openCgroupScope(_ string) *cgroupScope      { return nil }
 func (*cgroupScope) CloseFD()                    {}
 func (*cgroupScope) Kill()                       {}
 func (*cgroupScope) OOMKilled() bool             { return false }
+func (*cgroupScope) PeakMemoryBytes() int64       { return 0 }
 func (*cgroupScope) Cleanup()                    {}
 
 func startCommand(cmd *exec.Cmd, _ *cgroupScope) (*exec.Cmd, error) {
