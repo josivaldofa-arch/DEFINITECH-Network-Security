@@ -86,6 +86,7 @@ function Get-PostgresMajor {
     if ($productType -eq 1 -and $build -lt 16299) { throw 'Este instalador exige Windows 10 build 16299 ou superior.' }
     if ($productType -ne 1 -and $build -lt 14393) { throw 'Windows Server anterior a 2016 não é suportado.' }
     if ($productType -ne 1 -and $build -lt 17763) { return 15 }
+    if ($productType -ne 1 -and $build -ge 26100) { return 18 }
     return 17
 }
 
@@ -131,7 +132,11 @@ try {
         if ($listener) { throw "A porta local $Port já está ocupada. Nenhum serviço existente será modificado." }
         $existingAccount = Get-CimInstance Win32_UserAccount -Filter "LocalAccount=True AND Name='DEFINITECHPostgres'" -ErrorAction SilentlyContinue
         if ($existingAccount) { throw 'A conta local DEFINITECHPostgres já existe. Por segurança, a instalação automática foi interrompida.' }
-        if ($major -eq 17) {
+        if ($major -eq 18) {
+            $version = '18.7-4'
+            $installerName = 'postgresql-18.7-4-windows-x64.exe'
+            $sha256 = '876970dc052a2d519510d746ad71f48950257f9311ee7884b85b5002e890b714'
+        } elseif ($major -eq 17) {
             $version = '17.12-4'
             $installerName = 'postgresql-17.12-4-windows-x64.exe'
             $sha256 = '26f260324a9e78330f8d7b2d5cac2e2aab32c6662cf38a9f11bb78f1e20315e2'
