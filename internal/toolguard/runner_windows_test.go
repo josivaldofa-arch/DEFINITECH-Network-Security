@@ -39,7 +39,8 @@ func TestWindowsJobObjectTerminatesDescendantsOnTimeout(t *testing.T) {
 		t.Fatalf("invalid descendant PID %q: %v", raw, err)
 	}
 
-	process, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
+	const synchronizeAccess = 0x00100000
+	process, err := windows.OpenProcess(synchronizeAccess, false, pid)
 	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		return // The process object was already fully released.
 	}
