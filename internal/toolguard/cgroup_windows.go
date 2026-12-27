@@ -134,7 +134,16 @@ func (s *cgroupScope) Kill() {
 }
 
 func (s *cgroupScope) OOMKilled() bool {
-	return s != nil && s.memoryKilled.Load()
+	if s == nil || s.memoryLimitBytes <= 0 {
+		return false
+	}
+	if s.memoryKilled.Load() {
+		return true
+	}
+	// Completion-port delivery is best-effort for hard Job Object limits.
+	// The kernel still rejects over-limit commits; peak accounting provides a
+	// conservative fallback when the notification races process exit.
+	return s.PeakMemoryBytes() >= s.memoryLimitBytes
 }
 
 func (s *cgroupScope) PeakMemoryBytes() int64 {
