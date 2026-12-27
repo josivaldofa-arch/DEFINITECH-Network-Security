@@ -45,7 +45,7 @@ func BaseDir() string {
 	if runtime.GOOS == "windows" {
 		root := strings.TrimSpace(os.Getenv("ProgramData"))
 		if root == "" {
-			root = `C:\\ProgramData`
+			root = `C:\ProgramData`
 		}
 		return filepath.Join(root, "DEFINITECH", "Network Security")
 	}
