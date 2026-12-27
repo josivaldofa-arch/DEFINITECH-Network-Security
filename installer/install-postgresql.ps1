@@ -212,7 +212,8 @@ try {
     } else {
         $pgConfigText += [Environment]::NewLine + "listen_addresses = '127.0.0.1'" + [Environment]::NewLine
     }
-    [System.IO.File]::WriteAllText($postgresConfig, $pgConfigText, (New-Object System.Text.UTF8Encoding($false)))
+    $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
+    [System.IO.File]::WriteAllText($postgresConfig, $pgConfigText, $utf8NoBom)
     Restart-Service -Name $serviceName
     Wait-Postgres $pgBin
     $psql = Join-Path $pgBin 'psql.exe'
@@ -241,7 +242,7 @@ try {
     }
     $configTemp = "$ConfigFile.tmp"
     $json = $config | ConvertTo-Json -Depth 5
-    [System.IO.File]::WriteAllText($configTemp, $json, (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($configTemp, $json, $utf8NoBom)
     Move-Item -LiteralPath $configTemp -Destination $ConfigFile -Force
     Test-AppDatabase $psql $config.database
     New-Item -ItemType Directory -Force -Path (Join-Path $ProgramDataRoot 'data'), (Join-Path $ProgramDataRoot 'logs') | Out-Null
