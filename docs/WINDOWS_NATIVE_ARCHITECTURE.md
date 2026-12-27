@@ -220,3 +220,55 @@ Workflow proposto em `windows-latest`, sem publicar release:
 ## 11. Próxima etapa de engenharia
 
 Concluir auditoria de pontos de entrada de processos e permissões do agente (Bash, ferramentas customizadas, MCP/stdio, scripts de skill e ações administrativas). Em seguida, implementar primeiro um protótipo isolado do executor Windows e seus testes automatizados, antes de integrar o restante do produto. O serviço/instalador só será implementado depois que esse limite de segurança estiver testado.
+
+
+## 12. Auditoria dos pontos de entrada e fronteiras de autorização
+
+Foram inspecionados os pontos de montagem de ferramentas, ferramentas customizadas, scripts Python, MCP stdio, hooks e sessões interativas.
+
+### 12.1 Pontos de execução identificados
+
+| Entrada | Comportamento atual | Requisito para a edição Windows |
+|---|---|---|
+| Bash principal | Passa por `toolguard.NewBash`, PowerShell no Windows, timeout e captura limitada | Migrar para executor Job Object; não permitir shell irrestrito como autoridade administrativa |
+| Ferramenta customizada `command` | Renderiza comando e delega ao executor Bash | Preservar delegação, mas exigir política central não removível pelo usuário/agente |
+| Ferramenta customizada `script` | Gera arquivo Python temporário e usa `toolguard.Run` | Job Object deve envolver Python e toda a árvore descendente; validar diretório temporário e ACL |
+| MCP stdio | `server/mcpstdio.go` usa `exec.Command(command,args...)` e `cmd.Start()` diretamente quando não há sandbox Docker | Lacuna crítica: iniciar o servidor MCP dentro do mesmo executor Windows isolado; restringir executável, argumentos, ambiente, diretório e ciclo de vida |
+| MCP HTTP/SSE | Cliente remoto via rede | Política de destinos, TLS e segredos; não é processo local, mas deve respeitar allowlist de endpoints |
+| Shell interativo | Norma pode criar ferramentas PTY no processo de controle; código reconhece risco de exposição de segredos quando não há Docker | Desabilitado por padrão no Windows. Só reavaliar após isolamento por sessão/Job Object e separação real de privilégios |
+| Scripts de skill | Podem invocar Python, Node e shells | Resolver interpretadores por caminho absoluto conhecido; executar sob executor isolado e catálogo de ferramentas |
+| Ações de sistema/remediação | O hook atual depende de regras configuráveis no banco e pode permitir por padrão quando não há regra/julgamento | Criar política imutável de produto: nenhuma alteração de configuração do SO, serviço, firewall, registro, usuário ou arquivo protegido sem aprovação explícita e confirmação de escopo |
+
+### 12.2 Lacunas de segurança que não podem ser herdadas
+
+- `guard/guard.go` descreve as regras destrutivas/exfil como regras de interceptação configuráveis no banco; se não houver interceptor/regra aplicável e o juiz estiver desativado ou não conectado, o fluxo pode continuar permitido.
+- O próprio comentário do código registra que o mecanismo de autorização de escopo RoE foi removido e que um substituto poderá ser adicionado depois.
+- Ferramentas customizadas são criadas com decisão de permissão `Allowed()`; comandos são protegidos pelo executor Bash, mas a política de produto não pode depender apenas da permissão individual dessas ferramentas.
+- O processo MCP stdio inicia diretamente no host e não passa por `toolguard.Run`; isso cria um caminho alternativo fora dos limites atuais.
+- A montagem de ferramentas pode expor shell interativo em modo local quando habilitado; no Windows ele não será disponibilizado no MVP.
+- A auditoria de chamadas de processo deve incluir não só `internal/toolguard`, mas também MCP stdio, atualizador, instalador/serviço, scripts de skills e quaisquer subprocessos criados por bibliotecas.
+
+### 12.3 Broker de ações obrigatório
+
+A edição Windows terá uma fronteira de execução centralizada (Action Broker), usada por Bash restrito, ferramentas customizadas, Python/Node, MCP stdio e tarefas de sistema:
+
+1. **Ações somente leitura:** podem executar automaticamente dentro do catálogo permitido e limites de recursos.
+2. **Ações com efeito colateral no escopo do usuário:** exigem prévia apresentação do plano e confirmação explícita.
+3. **Remediação ou alteração administrativa:** sempre exige autorização explícita por ação, resumo do impacto e confirmação final; não pode ser autorizada por configuração genérica, regra de LLM ou permissão ampla.
+4. **Ações fora do escopo local:** rejeitadas antes da execução; sem WinRM, SSH ou gerenciamento remoto.
+5. **Ação sem classificação ou sem pós-condição verificável:** bloqueada por padrão.
+6. **Auditoria:** registrar identidade da ação, parâmetros normalizados, usuário aprovador, horário, resultado, alterações observadas e evidência da pós-condição.
+7. **Elevação:** broker não roda permanentemente como administrador. Uma operação que realmente precise de elevação usa helper separado, assinado, de escopo estreito e com token elevado apenas durante aquela ação.
+
+O LLM nunca recebe o token do serviço nem acesso irrestrito ao processo administrativo. O shell do agente não poderá invocar o helper de elevação diretamente; somente ações tipadas e validadas poderão atravessar essa fronteira.
+
+## 13. Milestones revisados
+
+1. **Auditoria fechada:** inventário de todas as entradas de processo, ferramentas, skills, permissões, dependências e recursos Linux-only.
+2. **Especificação do Action Broker:** catálogo inicial de ações, classificação de risco, aprovações, auditoria e pós-condições.
+3. **Executor Windows isolado:** Job Objects, criação suspensa, limites, pipes, cancelamento e testes nativos.
+4. **MCP e runtimes:** passar MCP stdio, Python, Node e subprocessos de skills pelo executor.
+5. **Serviço e launcher:** separar serviço de controle da UI, conta de privilégio mínimo e health check.
+6. **PostgreSQL e instalador:** provisionamento local sem credenciais padrão; NSIS e instalação/desinstalação.
+7. **CI Windows:** testes nativos, integração, smoke, instalação e remoção em runner limpo.
+8. **Matriz funcional:** habilitar apenas ferramentas Windows verificadas; gateway transparente e shell interativo permanecem desabilitados no MVP.
