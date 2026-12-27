@@ -27,7 +27,7 @@ Section "Instalar / reparar"
   ReadEnvStr $DataRoot "ProgramData"
   SetOutPath "$PLUGINSDIR"
   File "install-postgresql.ps1"
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-postgresql.ps1" -ProgramDataRoot "$DataRoot\DEFINITECH\Network Security" -SkillDir "$INSTDIR\skills"'
+  nsExec::ExecToLog /TIMEOUT=900000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-postgresql.ps1" -ProgramDataRoot "$DataRoot\DEFINITECH\Network Security" -SkillDir "$INSTDIR\skills"'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP|MB_OK "A instalação/configuração do PostgreSQL falhou. O serviço DEFINITECH não será substituído. Consulte o log do instalador."
