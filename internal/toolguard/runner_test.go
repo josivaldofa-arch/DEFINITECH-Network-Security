@@ -32,6 +32,14 @@ func TestGuardChild(t *testing.T) {
 		fmt.Println("allocated")
 		time.Sleep(10 * time.Second)
 		runtime.KeepAlive(b)
+	case "memory-large":
+		b := make([]byte, 128<<20)
+		for i := 0; i < len(b); i += os.Getpagesize() {
+			b[i] = 1
+		}
+		fmt.Println("allocated")
+		time.Sleep(10 * time.Second)
+		runtime.KeepAlive(b)
 	case "output":
 		fmt.Fprint(os.Stdout, "stdout")
 		fmt.Fprint(os.Stderr, "stderr")
