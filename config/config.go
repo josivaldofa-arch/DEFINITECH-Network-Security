@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -41,6 +42,13 @@ type Config struct {
 // current working directory so dev artifacts (data/, transcripts) and config
 // resolve against the project dir, not the throwaway binary's location.
 func BaseDir() string {
+	if runtime.GOOS == "windows" {
+		root := strings.TrimSpace(os.Getenv("ProgramData"))
+		if root == "" {
+			root = `C:\\ProgramData`
+		}
+		return filepath.Join(root, "DEFINITECH", "Network Security")
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return "."
@@ -82,6 +90,9 @@ func isGoRunDir(dir string) bool {
 func Path() string {
 	if v := strings.TrimSpace(os.Getenv("ARTEX_CONFIG")); v != "" {
 		return v
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(BaseDir(), "config.json")
 	}
 	var candidates []string
 	if cwd, err := os.Getwd(); err == nil {
