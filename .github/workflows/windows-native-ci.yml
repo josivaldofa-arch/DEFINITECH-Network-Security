@@ -205,7 +205,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $log = Join-Path $env:ProgramData "DEFINITECH\\Network Security\\postgres-install.log"
+          $log = Join-Path $env:ProgramData "DEFINITECH\Network Security\postgres-install.log"
           if (Test-Path $log) {
             Write-Host "=== PostgreSQL bootstrap progress ==="
             Get-Content $log -Tail 200
