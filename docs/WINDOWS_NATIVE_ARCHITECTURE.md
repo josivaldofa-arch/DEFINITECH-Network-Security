@@ -378,3 +378,39 @@ Foi iniciado o primeiro incremento funcional do executor, sem alterar `main`:
 3. MCP stdio foi migrado; ferramentas de terceiros, executores de skill e outras chamadas de subprocesso ainda precisam ser auditadas para garantir que não exista outro caminho direto fora do supervisor.
 4. A execução Windows nativa ainda não foi validada. O resultado do workflow deve ser considerado obrigatório antes de ampliar o uso do executor.
 5. O limite de memória do Job Object mede memória comprometida agregada, não RSS. A interface deve descrever corretamente esse limite e não chamá-lo de RAM física.
+
+
+## 18. Inventário final dos scripts de instalação e build
+
+A árvore contém apenas três skills; as três pastas foram inventariadas. Também foram verificados todos os scripts operacionais versionados:
+
+| Arquivo | Finalidade atual | Tratamento Windows |
+|---|---|---|
+| `build.sh` | Build multi-OS, staging de frontend, empacotamento ZIP e compressão UPX | Manter para Unix; CI Windows usa workflow PowerShell equivalente e gera artefato nativo |
+| `dev.sh` | Inicia Next dev e backend em paralelo via Bash | Não usar; desenvolvimento Windows será por comandos PowerShell/documentados |
+| `install.sh` | Instalação local ou Docker em Linux/macOS, com configuração por shell | Não usar no Windows; substituído por NSIS + provisionador Go |
+| `update.sh` | Atualização e rollback de implantação Docker, com Bash e deploy-lib | Não usar no Windows; atualizador nativo será separado e assinado |
+| `reset-password.sh` | Reset administrativo PostgreSQL por psql ou Docker | Não usar no Windows; reset será função autenticada da UI/serviço, sem shell de produção |
+| `scripts/deploy-lib.sh` | Biblioteca de implantação, backup/rollback, Docker e permissões Unix | Não portar integralmente; manter para implantação Linux/Docker |
+| `scripts/deploy_test.sh` | Testes Bash de implantação Docker e firewall | Executar somente em runner Linux; testes do instalador Windows serão PowerShell |
+| `scripts/artex-sandbox-firewall.sh` | iptables, rotas, Docker e gateway Linux | Linux-only; nenhuma chamada na edição Windows |
+| `start.sh` | Supervisor POSIX para reiniciar processo | Linux/macOS only |
+| `start.bat` | Supervisor simples de `artex.exe` | Compatível como entrada provisória; substituído pelo launcher/serviço Windows quando instalador estiver pronto |
+| Scripts API Recon | Python + Node; scraping, mapas de rotas, runtime harvest | Manter apenas após validar dependências, paths e execução pelo supervisor |
+| Playwright CLI | Node/npm, browser binaries e CLI | Instalação isolada, versão fixada e navegador Windows verificado |
+
+A edição Windows não executará `install.sh`, `update.sh`, `reset-password.sh`, `deploy-lib.sh`, `deploy_test.sh` ou o firewall iptables. Os arquivos upstream serão preservados para as plataformas originais. Isso evita que a distribuição Windows herde caminhos Docker/Linux e evita remover funcionalidades do upstream.
+
+## 19. CI Windows: build real da aplicação
+
+O workflow foi ampliado para reproduzir o build de distribuição, não apenas compilar o backend:
+
+1. Go 1.26.10 em runner Windows 2022.
+2. Node.js 22 e `npm ci` usando o lockfile.
+3. `npm run build:static`.
+4. Copiar `web/out` para `server/webui/dist`.
+5. Testar o pacote `internal/toolguard` no Windows.
+6. Compilar `./cmd/artex` com `-tags embedui`, incluindo a interface estática no executável.
+7. Verificar a existência e o tamanho do binário.
+
+O workflow não publica releases. O executável é apenas artefato de CI para validação. O build de instalação ainda exigirá assinatura, PostgreSQL, serviço Windows e testes de instalação/desinstalação.
