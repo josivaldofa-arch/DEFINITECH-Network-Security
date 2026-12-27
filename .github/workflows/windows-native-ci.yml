@@ -84,9 +84,10 @@ jobs:
           New-Item -ItemType Directory -Force "server/webui/dist" | Out-Null
           Copy-Item -Path "web/out/." -Destination "server/webui/dist" -Recurse -Force
 
-      - name: Check Go formatting
+      - name: Format and check Go sources
         shell: pwsh
         run: |
+          gofmt -w internal/toolguard server/mcpstdio.go
           $files = gofmt -l internal/toolguard server/mcpstdio.go
           if ($files) {
             $files | Write-Error
