@@ -12,6 +12,13 @@ $AppRole = 'definitech_ns'
 $AppDatabase = 'definitech_ns'
 $BootstrapFile = Join-Path $ProgramDataRoot 'postgres-bootstrap.json'
 $ConfigFile = Join-Path $ProgramDataRoot 'config.json'
+$ProgressLog = Join-Path $ProgramDataRoot 'postgres-install.log'
+
+function Write-ProgressLog([string]$Message) {
+    $line = "$(Get-Date -Format o) $Message"
+    Add-Content -LiteralPath $ProgressLog -Value $line -Encoding UTF8
+    Write-Output $line
+}
 
 function New-RandomSecret {
     $bytes = New-Object byte[] 32
@@ -94,8 +101,8 @@ try {
     if (-not ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw 'A instalação do PostgreSQL exige privilégios administrativos.'
     }
-    Write-Output 'Preparando integração PostgreSQL...'
     New-Item -ItemType Directory -Force -Path $ProgramDataRoot | Out-Null
+    Write-ProgressLog 'Preparando integração PostgreSQL...'
     $major = Get-PostgresMajor
     if ([string]::IsNullOrWhiteSpace($InstallPrefix)) {
         $programFiles64 = [Environment]::GetEnvironmentVariable('ProgramW6432')
@@ -158,9 +165,11 @@ try {
         New-Item -ItemType Directory -Force -Path $downloadDir | Out-Null
         $installerPath = Join-Path $downloadDir $installerName
         $downloadUrl = "https://get.enterprisedb.com/postgresql/$installerName"
-        Write-Output "Baixando PostgreSQL $version do repositório oficial EDB..."
+        Write-ProgressLog "Baixando PostgreSQL $version do repositório oficial EDB..."
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Write-ProgressLog 'Download iniciado; timeout máximo de 5 minutos.'
         Invoke-WebRequest -Uri $downloadUrl -OutFile $installerPath -UseBasicParsing -TimeoutSec 300
+        Write-ProgressLog "Download concluído: $((Get-Item -LiteralPath $installerPath).Length) bytes."
         $actualHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actualHash -ne $sha256) { throw "O SHA-256 do instalador PostgreSQL não confere. Esperado: $sha256; recebido: $actualHash." }
         $signature = Get-AuthenticodeSignature -FilePath $installerPath
@@ -187,16 +196,17 @@ try {
         $options | Set-Content -LiteralPath $optionFile -Encoding ASCII
         try {
             Set-RestrictedFileAcl $optionFile
-            Write-Output "Instalando serviço PostgreSQL $serviceName..."
+            Write-ProgressLog "Instalando serviço PostgreSQL $serviceName..."
             $argumentLine = '--optionfile "' + $optionFile + '" --mode unattended --unattendedmodeui none'
             $process = Start-Process -FilePath $installerPath -ArgumentList $argumentLine -PassThru -NoNewWindow
-            Write-Output "Instalador EDB iniciado (PID $($process.Id)); aguardando até 12 minutos..."
+            Write-ProgressLog "Instalador EDB iniciado (PID $($process.Id)); aguardando até 12 minutos..."
             if (-not $process.WaitForExit(720000)) {
                 & taskkill.exe /PID $process.Id /T /F | Out-Null
+                Write-ProgressLog 'O instalador EDB excedeu o limite de 12 minutos e foi encerrado.'
                 throw 'O instalador EDB excedeu o limite de 12 minutos e foi encerrado.'
             }
             if ($process.ExitCode -ne 0) { throw "O instalador EDB terminou com código $($process.ExitCode)." }
-            Write-Output 'Instalador EDB finalizado; validando serviço e cluster...'
+            Write-ProgressLog "Instalador EDB finalizado com código $($process.ExitCode); validando serviço e cluster..."
         } finally {
             Remove-Item -LiteralPath $optionFile -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
@@ -210,7 +220,7 @@ try {
     $pgBin = Join-Path $InstallPrefix 'bin'
     $service = Get-Service -Name $serviceName
     if ($service.Status -ne 'Running') { Start-Service -Name $serviceName }
-    Write-Output 'Aguardando PostgreSQL ficar disponível...'
+    Write-ProgressLog 'Aguardando PostgreSQL ficar disponível...'
     Wait-Postgres $pgBin
     $postgresConfig = Join-Path $DataDirectory 'postgresql.conf'
     if (-not (Test-Path $postgresConfig)) { throw "Arquivo de configuração PostgreSQL não encontrado: $postgresConfig" }
@@ -224,7 +234,7 @@ try {
     [System.IO.File]::WriteAllText($postgresConfig, $pgConfigText, $utf8NoBom)
     Restart-Service -Name $serviceName
     Wait-Postgres $pgBin
-    Write-Output 'Configurando usuário e banco exclusivos do DEFINITECH...'
+    Write-ProgressLog 'Configurando usuário e banco exclusivos do DEFINITECH...'
     $psql = Join-Path $pgBin 'psql.exe'
     $roleExists = Invoke-Psql $psql "SELECT 1 FROM pg_roles WHERE rolname = '$AppRole';" $bootstrap.superPassword -Capture
     if ($roleExists -eq '1') {
@@ -257,10 +267,11 @@ try {
     New-Item -ItemType Directory -Force -Path (Join-Path $ProgramDataRoot 'data'), (Join-Path $ProgramDataRoot 'logs') | Out-Null
     Set-AppDataAcl $ProgramDataRoot
     Remove-Item -LiteralPath $BootstrapFile -Force -ErrorAction SilentlyContinue
-    Write-Output "PostgreSQL $major instalado e validado. Banco $AppDatabase preparado; escuta limitada a 127.0.0.1:$Port."
+    Write-ProgressLog "PostgreSQL $major instalado e validado. Banco $AppDatabase preparado; escuta limitada a 127.0.0.1:$Port."
     exit 0
 }
 catch {
-    [Console]::Error.WriteLine("Falha na integração PostgreSQL: $($_.Exception.Message)")
+    $failure = "Falha na integração PostgreSQL: $($_.Exception.Message)"
+    try { Write-ProgressLog $failure } catch { [Console]::Error.WriteLine($failure) }
     exit 1
 }
