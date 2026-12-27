@@ -38,6 +38,17 @@ func TestGuardChild(t *testing.T) {
 		os.Exit(7)
 	case "sleep":
 		time.Sleep(10 * time.Second)
+	case "spawn":
+		child := exec.Command(os.Args[0], "-test.run=^TestGuardChild$")
+		child.Env = append(os.Environ(), "ARTEX_TEST_GUARD_CHILD=sleep")
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(os.Getenv("ARTEX_TEST_CHILD_PID_FILE"), []byte(fmt.Sprint(child.Process.Pid)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("child started")
+		time.Sleep(10 * time.Second)
 	}
 }
 
