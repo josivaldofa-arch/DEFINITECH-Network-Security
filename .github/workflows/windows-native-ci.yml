@@ -1,0 +1,49 @@
+name: Windows Native Isolation CI
+
+on:
+  push:
+    branches:
+      - definitech/windows-native
+  pull_request:
+    branches:
+      - definitech/windows-native
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-amd64:
+    name: Windows AMD64 build and process isolation
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify Go toolchain
+        run: go version
+
+      - name: Test Windows process isolation
+        run: go test -count=1 -v ./internal/toolguard
+
+      - name: Build ARTEX server
+        run: go build -trimpath -o build/artex.exe ./cmd/artex
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "build/artex.exe")) {
+            throw "ARTEX executable was not produced"
+          }
+          $file = Get-Item "build/artex.exe"
+          if ($file.Length -le 0) {
+            throw "ARTEX executable is empty"
+          }
+          Write-Host "Built $($file.FullName) ($($file.Length) bytes)"
