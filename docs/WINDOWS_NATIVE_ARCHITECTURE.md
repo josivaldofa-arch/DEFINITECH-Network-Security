@@ -172,8 +172,8 @@ A API oficial de Job Objects oferece gerenciamento de grupos, limites e encerram
 ### 9.4 PostgreSQL e provisionamento
 
 - O provisionador `installer/install-postgresql.ps1` baixa o instalador oficial EDB em modo silencioso. O SHA-256 é fixado por versão e a assinatura Authenticode do fornecedor é verificada antes da execução.
-- Windows 10/11 e Windows Server 2019+: PostgreSQL 17.12-4; Windows Server 2016: PostgreSQL 15.20-4. Server 2012/2012 R2 não é suportado.
-- A instância usa serviço `DEFINITECHPostgreSQL17` ou `DEFINITECHPostgreSQL15`, conta de serviço `DEFINITECHPostgres`, porta TCP 55432 e diretório de dados próprio em ProgramData. Escuta exclusivamente em `127.0.0.1`.
+- Windows Server 2025: PostgreSQL 18.7-4; Windows 10/11 e Windows Server 2019/2022: PostgreSQL 17.12-4; Windows Server 2016: PostgreSQL 15.20-4. Server 2012/2012 R2 não é suportado.
+- A instância usa serviço `DEFINITECHPostgreSQL18`, `DEFINITECHPostgreSQL17` ou `DEFINITECHPostgreSQL15`, conta de serviço `DEFINITECHPostgres`, porta TCP 55432 e diretório de dados próprio em ProgramData. Escuta exclusivamente em `127.0.0.1`.
 - O provisionador gera senhas criptograficamente aleatórias para a conta Windows, superusuário PostgreSQL e usuário da aplicação. Segredos temporários ficam em arquivo com ACL SYSTEM/Administrators e são removidos após provisionamento; a senha da aplicação fica no `config.json` protegido para LocalService/SYSTEM/Administrators.
 - Cria usuário e database dedicados `definitech_ns`; não usa superusuário na conexão do ARTEX. pgAdmin e StackBuilder são excluídos.
 - Não altera, reutiliza nem remove instâncias PostgreSQL preexistentes. Colisões de serviço, conta, diretório ou porta provocam interrupção segura.
