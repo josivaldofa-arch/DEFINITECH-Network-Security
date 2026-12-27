@@ -1,6 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "nsDialogs.nsh"
 
 Name "DEFINITECH Network Security"
 OutFile "DEFINITECH-Network-Security-Setup.exe"
@@ -13,13 +14,46 @@ SetDateSave on
 !define DISPLAY "DEFINITECH Network Security"
 !define DATA "$COMMONAPPDATA\DEFINITECH\Network Security"
 
+Var DbDsnInput
+Var DbDsnValue
+
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
+Page custom DatabasePageCreate DatabasePageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "PortugueseBR"
+
+Function DatabasePageCreate
+  IfFileExists "${DATA}\config.json" skip_database_page
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 38u "Informe a conexão PostgreSQL local. O PostgreSQL deve estar instalado e ativo. Exemplo: postgres://usuario:senha@127.0.0.1:5432/artex?sslmode=disable"
+  Pop $1
+  ${NSD_CreateText} 0 48u 100% 14u "postgres://artex:SENHA@127.0.0.1:5432/artex?sslmode=disable"
+  Pop $DbDsnInput
+  nsDialogs::Show
+  Return
+skip_database_page:
+  Abort
+FunctionEnd
+
+Function DatabasePageLeave
+  ${NSD_GetText} $DbDsnInput $DbDsnValue
+  ${If} $DbDsnValue == ""
+    MessageBox MB_ICONEXCLAMATION|MB_OK "A conexão PostgreSQL é obrigatória."
+    Abort
+  ${EndIf}
+  ${If} $DbDsnValue == "postgres://artex:SENHA@127.0.0.1:5432/artex?sslmode=disable"
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Substitua o exemplo pela conexão PostgreSQL real."
+    Abort
+  ${EndIf}
+FunctionEnd
 
 Section "Instalar / reparar"
   SetOutPath "$INSTDIR"
@@ -32,11 +66,13 @@ Section "Instalar / reparar"
   CreateDirectory "${DATA}"
   CreateDirectory "${DATA}\data"
   CreateDirectory "${DATA}\skills"
-  IfFileExists "${DATA}\config.json" config_exists 0
+  ${If} $DbDsnValue != ""
     FileOpen $0 "${DATA}\config.json" w
-    FileWrite $0 '{$\r$\n  "database": {"dsn": ""},$\r$\n  "skill_dir": "${DATA}\\skills"$\r$\n}$\r$\n'
+    FileWrite $0 '{$\r$\n  "database": {"dsn": "$DbDsnValue"},$\r$\n  "skill_dir": "${DATA}\\skills"$\r$\n}$\r$\n'
     FileClose $0
-  config_exists:
+  ${EndIf}
+  SetOutPath "${DATA}\skills"
+  File /r "skills\*.*"
   nsExec::ExecToLog 'icacls "${DATA}" /inheritance:r /grant:r "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)M" "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"'
   nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "$\"$INSTDIR\artex.exe$\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "${DISPLAY}"'
   nsExec::ExecToLog 'sc.exe description "${SERVICE}" "Serviço local DEFINITECH Network Security"'
