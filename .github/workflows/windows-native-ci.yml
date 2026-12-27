@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-native-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows-amd64:
     name: Windows AMD64 build and process isolation
