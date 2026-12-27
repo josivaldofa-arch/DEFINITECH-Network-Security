@@ -14,6 +14,7 @@ import (
 // cgroupScope is the Windows equivalent of the Linux per-command cgroup.
 // The Job Object is created before the child and remains open for its lifetime.
 type cgroupScope struct {
+	dir              string
 	handle           windows.Handle
 	active           bool
 	memoryLimitBytes int64
