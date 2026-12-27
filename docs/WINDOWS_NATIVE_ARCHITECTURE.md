@@ -355,3 +355,26 @@ A escolha de NSIS permanece. A licença não é uniforme em todos os módulos: c
 - PostgreSQL — [Windows installers](https://www.postgresql.org/download/windows/): instalador EDB, modos gráfico/silencioso e matriz de plataformas testadas.
 - EDB — [Installing PostgreSQL on Windows](https://www.enterprisedb.com/docs/supported-open-source/postgresql/installing/windows): requisitos de instalação e privilégios administrativos.
 - NSIS — [License](https://nsis.sourceforge.io/License): licenças distintas dos módulos de compressão e permissões de uso comercial.
+
+
+## 17. Primeiro protótipo Windows implementado (validação pendente)
+
+Foi iniciado o primeiro incremento funcional do executor, sem alterar `main`:
+
+- Novo `internal/toolguard/cgroup_windows.go`: cria Job Object, configura `KILL_ON_JOB_CLOSE`, limite agregado de memória comprometida e limite de processos ativos.
+- A inicialização do processo usa `CREATE_SUSPENDED`, associa o processo ao Job Object e só então retoma a thread primária.
+- Se a criação/configuração/associação do Job Object ou a retomada falhar, o processo é encerrado e a execução falha fechada.
+- `runner.go` usa o encerramento do Job Object no Windows em vez de depender de snapshots de PID e `taskkill` para encerrar descendentes.
+- O helper de execução em segundo plano cria seu próprio Job Object; se o helper morrer, o fechamento do handle elimina os processos associados.
+- Novo `internal/toolguard/process.go`: adiciona ciclo de vida gerenciado para processos de longa duração.
+- `server/mcpstdio.go` passa a iniciar e encerrar processos MCP stdio pelo ciclo de vida gerenciado, removendo o caminho direto `cmd.Start()`/kill isolado do Windows.
+- Testes Windows iniciais cobrem timeout com processo descendente, criação do Job Object e fechamento de processo gerenciado.
+- Novo workflow `.github/workflows/windows-native-ci.yml` compila o servidor e executa os testes do pacote no runner Windows 2022.
+
+### Limitações explícitas deste primeiro incremento
+
+1. A identificação específica de encerramento por limite de memória ainda não foi implementada: o limite agregado é imposto pelo kernel, mas a resposta ainda pode aparecer como término anormal, sem classificação `MemoryKilled`.
+2. A enumeração da thread primária após criação suspensa precisa ser validada em runner Windows real e sob jobs pai corporativos. Qualquer falha é tratada como erro e não libera o processo.
+3. MCP stdio foi migrado; ferramentas de terceiros, executores de skill e outras chamadas de subprocesso ainda precisam ser auditadas para garantir que não exista outro caminho direto fora do supervisor.
+4. A execução Windows nativa ainda não foi validada. O resultado do workflow deve ser considerado obrigatório antes de ampliar o uso do executor.
+5. O limite de memória do Job Object mede memória comprometida agregada, não RSS. A interface deve descrever corretamente esse limite e não chamá-lo de RAM física.
