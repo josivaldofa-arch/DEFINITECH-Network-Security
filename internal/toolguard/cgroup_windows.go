@@ -5,10 +5,18 @@ package toolguard
 import (
 	"fmt"
 	"os/exec"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+)
+
+const (
+	jobCompletionKey       = uintptr(1)
+	jobMemoryLimitMessage  = uint32(10) // JOB_OBJECT_MSG_JOB_MEMORY_LIMIT
+	jobCompletionStopKey   = uintptr(0)
+	jobCompletionStopValue = uint32(0)
 )
 
 // cgroupScope is the Windows equivalent of the Linux per-command cgroup.
@@ -16,11 +24,19 @@ import (
 type cgroupScope struct {
 	dir              string
 	handle           windows.Handle
+	completion       windows.Handle
+	watchDone        chan struct{}
+	memoryKilled     atomic.Bool
 	active           bool
 	memoryLimitBytes int64
 }
 
 func CgroupV2Available() bool { return false }
+
+type jobObjectAssociateCompletionPort struct {
+	CompletionKey  uintptr
+	CompletionPort windows.Handle
+}
 
 func newCgroupScope(limitBytes int64, pidsLimit int) *cgroupScope {
 	if limitBytes < 0 || pidsLimit < 0 {
@@ -36,10 +52,35 @@ func newCgroupScope(limitBytes int64, pidsLimit int) *cgroupScope {
 	if limitBytes > 0 {
 		flags |= windows.JOB_OBJECT_LIMIT_JOB_MEMORY
 		info.JobMemoryLimit = uintptr(limitBytes)
+
+		// Associate the completion port while the Job is empty, before any
+		// process is assigned, so memory-limit notifications can be observed.
+		port, portErr := windows.CreateIoCompletionPort(windows.Handle(^uintptr(0)), 0, 0, 1)
+		if portErr != nil {
+			_ = windows.CloseHandle(job)
+			return nil
+		}
+		scope.completion = port
+		association := jobObjectAssociateCompletionPort{
+			CompletionKey:  jobCompletionKey,
+			CompletionPort: port,
+		}
+		if _, err := windows.SetInformationJobObject(
+			job,
+			windows.JobObjectAssociateCompletionPortInformation,
+			uintptr(unsafe.Pointer(&association)),
+			uint32(unsafe.Sizeof(association)),
+		); err != nil {
+			_ = windows.CloseHandle(port)
+			_ = windows.CloseHandle(job)
+			return nil
+		}
+		scope.watchDone = make(chan struct{})
+		go scope.watchMemoryLimit()
 	}
 	if pidsLimit > 0 {
 		if uint64(pidsLimit) > uint64(^uint32(0)) {
-			_ = windows.CloseHandle(job)
+			scope.Cleanup()
 			return nil
 		}
 		flags |= windows.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
@@ -52,10 +93,32 @@ func newCgroupScope(limitBytes int64, pidsLimit int) *cgroupScope {
 		uintptr(unsafe.Pointer(&info)),
 		uint32(unsafe.Sizeof(info)),
 	); err != nil {
-		_ = windows.CloseHandle(job)
+		scope.Cleanup()
 		return nil
 	}
 	return scope
+}
+
+func (s *cgroupScope) watchMemoryLimit() {
+	defer close(s.watchDone)
+	for {
+		var message uint32
+		var key uintptr
+		var overlapped *windows.Overlapped
+		if err := windows.GetQueuedCompletionStatus(s.completion, &message, &key, &overlapped, windows.INFINITE); err != nil {
+			return
+		}
+		if key == jobCompletionStopKey && message == jobCompletionStopValue {
+			return
+		}
+		if key == jobCompletionKey && message == jobMemoryLimitMessage {
+			// The kernel rejects commits beyond the cap; terminate the complete
+			// process tree immediately and preserve the reason for the caller.
+			s.memoryKilled.Store(true)
+			s.Kill()
+			return
+		}
+	}
 }
 
 // Windows Job Objects are unnamed kernel objects; they cannot be reopened by a
@@ -70,19 +133,46 @@ func (s *cgroupScope) Kill() {
 	}
 }
 
-// The kernel enforces the aggregate job memory cap. Detailed classification of
-// memory-limit termination is handled separately from ordinary process exit.
-func (s *cgroupScope) OOMKilled() bool { return false }
+func (s *cgroupScope) OOMKilled() bool {
+	return s != nil && s.memoryKilled.Load()
+}
+
+func (s *cgroupScope) PeakMemoryBytes() int64 {
+	if s == nil || s.handle == 0 || s.memoryLimitBytes <= 0 {
+		return 0
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	if err := windows.QueryInformationJobObject(
+		s.handle,
+		int32(windows.JobObjectExtendedLimitInformation),
+		uintptr(unsafe.Pointer(&info)),
+		uint32(unsafe.Sizeof(info)),
+		nil,
+	); err != nil {
+		return 0
+	}
+	return int64(info.PeakJobMemoryUsed)
+}
 
 func (s *cgroupScope) Cleanup() {
-	if s == nil || s.handle == 0 {
+	if s == nil {
 		return
 	}
-	if s.active {
+	if s.handle != 0 && s.active {
 		_ = windows.TerminateJobObject(s.handle, 1)
 	}
-	_ = windows.CloseHandle(s.handle)
-	s.handle = 0
+	if s.completion != 0 {
+		_ = windows.PostQueuedCompletionStatus(s.completion, jobCompletionStopValue, jobCompletionStopKey, nil)
+		if s.watchDone != nil {
+			<-s.watchDone
+		}
+		_ = windows.CloseHandle(s.completion)
+		s.completion = 0
+	}
+	if s.handle != 0 {
+		_ = windows.CloseHandle(s.handle)
+		s.handle = 0
+	}
 	s.active = false
 }
 
