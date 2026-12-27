@@ -36,7 +36,7 @@ O ARTEX será adaptado incrementalmente. Docker poderá existir apenas como inte
 ### 3.2 Banco de dados
 
 - Manter PostgreSQL como dependência suportada, pois a camada atual depende de semântica e SQL específicos do PostgreSQL.
-- O instalador deverá instalar/configurar uma instância local do PostgreSQL como serviço Windows, ou detectar uma instância local compatível já instalada.
+- O instalador provisiona uma instância PostgreSQL dedicada ao produto. Não reutiliza nem modifica instâncias de terceiros; se o nome do serviço, a conta ou a porta dedicada estiver ocupada, interrompe a instalação.
 - Credenciais e DSN devem ser provisionados de forma segura; não embutir senhas padrão no pacote.
 - A inicialização deve validar conexão, versão, schema e permissões e apresentar erro operacional claro se a instância estiver indisponível.
 - Avaliar versão suportada, atualização, desinstalação e recuperação do serviço antes de escolher o pacote de distribuição.
@@ -171,11 +171,13 @@ A API oficial de Job Objects oferece gerenciamento de grupos, limites e encerram
 
 ### 9.4 PostgreSQL e provisionamento
 
-- O site oficial do PostgreSQL direciona usuários Windows ao instalador interativo da EDB; o instalador oferece modo silencioso e registra o servidor como serviço.
-- A instalação exige elevação administrativa. O provisionamento deverá gerar segredo aleatório por instalação, nunca reutilizar senha padrão `postgres`, restringir escuta a loopback por padrão e criar usuário/database dedicados para ARTEX.
-- A configuração atual usa porta 5433 por padrão no exemplo, enquanto o instalador EDB usa 5432 como padrão; o instalador DEFINITECH deve reservar/verificar uma porta e escrever o DSN real no arquivo protegido de ProgramData.
-- Não embutir nem distribuir uma senha fixa. Não alterar nem remover instâncias PostgreSQL existentes sem confirmação e detecção inequívoca de propriedade do produto.
-- Avaliar atualizações do PostgreSQL como operação própria, com verificação de compatibilidade e migração; a atualização do aplicativo não deve atualizar o banco automaticamente.
+- O provisionador `installer/install-postgresql.ps1` baixa o instalador oficial EDB em modo silencioso. O SHA-256 é fixado por versão e a assinatura Authenticode do fornecedor é verificada antes da execução.
+- Windows 10/11 e Windows Server 2019+: PostgreSQL 17.12-4; Windows Server 2016: PostgreSQL 15.20-4. Server 2012/2012 R2 não é suportado.
+- A instância usa serviço `DEFINITECHPostgreSQL17` ou `DEFINITECHPostgreSQL15`, conta de serviço `DEFINITECHPostgres`, porta TCP 55432 e diretório de dados próprio em ProgramData. Escuta exclusivamente em `127.0.0.1`.
+- O provisionador gera senhas criptograficamente aleatórias para a conta Windows, superusuário PostgreSQL e usuário da aplicação. Segredos temporários ficam em arquivo com ACL SYSTEM/Administrators e são removidos após provisionamento; a senha da aplicação fica no `config.json` protegido para LocalService/SYSTEM/Administrators.
+- Cria usuário e database dedicados `definitech_ns`; não usa superusuário na conexão do ARTEX. pgAdmin e StackBuilder são excluídos.
+- Não altera, reutiliza nem remove instâncias PostgreSQL preexistentes. Colisões de serviço, conta, diretório ou porta provocam interrupção segura.
+- A atualização do PostgreSQL é operação separada, com verificação de compatibilidade e migração; atualizar o aplicativo não atualiza o banco automaticamente.
 
 ### 9.5 Instalador escolhido
 
@@ -185,7 +187,7 @@ Motivos:
 - Licença zlib/libpng compatível com distribuição comercial, sem a taxa de manutenção comercial do WiX v5 ou a licença comercial do Inno Setup 7.
 - Suporta instalação x64, tarefas personalizadas, atalhos, execução elevada e lógica de instalação/desinstalação.
 - O instalador chamará comandos controlados do próprio serviço Go para registrar, iniciar, parar e remover o serviço; não delegará lógica crítica a scripts shell genéricos.
-- Download de dependências externas só ocorrerá com versões fixadas, assinatura/checksum verificados e logs. O PostgreSQL EDB será instalado sob consentimento explícito, com senha gerada durante o setup.
+- Download de dependências externas só ocorrerá com versões fixadas, assinatura/checksum verificados e logs. O instalador NSIS solicita elevação e executa o provisionador PostgreSQL, que verifica o SHA-256 e a assinatura EDB antes de instalar.
 - Avaliar MSI apenas se clientes corporativos exigirem implantação via GPO/Intune; nesse caso, revisar custo/licença do toolchain antes da escolha.
 
 ### 9.6 Licença e comercialização
@@ -446,19 +448,19 @@ A inspeção de `cmd/artex/main.go`, `config/config.go`, `server/auth.go` e `sel
 | Skills instaladas | `%ProgramData%\DEFINITECH\Network Security\skills\` | Serviço: leitura; escrita somente por instalador/administradores |
 | Cache/temporários | subdiretório temporário protegido em ProgramData | Serviço: controle total; limpeza por política |
 
-O serviço não pode tentar gravar `jwt.key`, `config.json`, logs ou dados ao lado do executável em Program Files. O comando de serviço define explicitamente `ARTEX_CONFIG`, `ARTEX_DATA_DIR` e `ARTEX_SKILL_DIR`; o entrypoint deve usar `ARTEX_DATA_DIR` como default do flag `-data` e passar ProgramData como `keyDir` para `server.New`.
+O serviço não pode tentar gravar `jwt.key`, `config.json`, logs ou dados ao lado do executável em Program Files. No Windows, `config.BaseDir()` e `config.Path()` apontam para ProgramData; o host SCM passa o diretório `data` de ProgramData para `runWithContext`, e `server.New` recebe ProgramData como `keyDir`. As skills ficam em Program Files, somente leitura para o serviço.
 
 ### 20.4 Atualizações
 
 O atualizador interno atual troca `artex.exe` e usa arquivos `.new/.old` no diretório do binário. Isso não é compatível com serviço LocalService e Program Files somente leitura. Na edição Windows:
 - desabilitar self-update do processo de serviço e esconder/bloquear as ações de atualização/rollback internas;
 - atualização, reparo e rollback serão feitos pelo instalador NSIS elevado;
-- o instalador para o serviço, valida assinatura/hash do novo pacote, substitui arquivos, migra configuração de forma explícita e inicia o serviço novamente;
+- o instalador para o serviço, substitui os binários, preserva configuração e banco e inicia o serviço novamente; assinatura Authenticode do pacote DEFINITECH ainda depende de certificado de publicação;
 - dados, JWT key, configuração e PostgreSQL não serão removidos nem atualizados silenciosamente.
 
 ### 20.5 Dependência PostgreSQL
 
-O serviço ARTEX inicia somente após o serviço PostgreSQL local estar disponível. O provisionador detecta o nome real do serviço PostgreSQL instalado, configura dependência quando seguro e, adicionalmente, faz retry de conexão com limite e log. Não interrompe nem altera serviços PostgreSQL preexistentes sem identificação inequívoca da instância criada para esta instalação.
+O provisionador instala e valida a instância PostgreSQL dedicada antes de registrar o serviço ARTEX. O NSIS configura dependência SCM entre ARTEX e o serviço PostgreSQL DEFINITECH. O provisionador aguarda `pg_isready`, cria o usuário/database, testa a conexão da aplicação e limita a escuta a loopback. No reparo, valida a instância existente sem trocar credenciais nem sobrescrever dados. Na desinstalação, o serviço PostgreSQL é parado e definido como manual; binários e cluster são preservados para proteger os dados.
 
 ### 20.6 Implementação prevista
 
