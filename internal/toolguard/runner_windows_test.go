@@ -79,7 +79,8 @@ func TestWindowsManagedProcessCloseTerminatesChild(t *testing.T) {
 	if managed.Command().Process == nil {
 		t.Fatal("managed process did not expose its process handle")
 	}
-	if err := managed.Close(); err != nil {
-		t.Fatalf("close managed child: %v", err)
+	_ = managed.Close() // Forced termination is expected to produce a non-zero exit status.
+	if managed.Command().ProcessState == nil || managed.Command().ProcessState.Success() {
+		t.Fatal("managed child was not terminated")
 	}
 }
