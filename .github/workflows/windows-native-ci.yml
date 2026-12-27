@@ -53,6 +53,18 @@ jobs:
           $auditExit = $LASTEXITCODE
           $report = Get-Content "npm-audit.json" -Raw | ConvertFrom-Json
           $report.metadata.vulnerabilities | Format-List
+          $report.vulnerabilities.PSObject.Properties | ForEach-Object {
+            $v = $_.Value
+            $advisories = @($v.via | Where-Object { $_ -is [System.Management.Automation.PSCustomObject] } | ForEach-Object { $_.title } | Where-Object { $_ })
+            [pscustomobject]@{
+              Package = $_.Name
+              Severity = $v.severity
+              Direct = $v.isDirect
+              Range = $v.range
+              FixAvailable = ($v.fixAvailable | ConvertTo-Json -Compress)
+              Advisories = ($advisories -join " | ")
+            }
+          } | Format-Table -AutoSize -Wrap
           if ($auditExit -gt 1) {
             throw "npm audit could not complete (exit $auditExit)"
           }
