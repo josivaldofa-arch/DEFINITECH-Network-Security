@@ -56,6 +56,8 @@ jobs:
           if ($auditExit -gt 1) {
             throw "npm audit could not complete (exit $auditExit)"
           }
+          # npm audit exits 1 when advisories exist; this step reports them but does not remediate.
+          $global:LASTEXITCODE = 0
 
       - name: Build static frontend
         working-directory: web
