@@ -71,8 +71,10 @@ Section "Instalar / reparar"
     FileWrite $0 '{$\r$\n  "database": {"dsn": "$DbDsnValue"},$\r$\n  "skill_dir": "${DATA}\\skills"$\r$\n}$\r$\n'
     FileClose $0
   ${EndIf}
-  SetOutPath "${DATA}\skills"
-  File /r "skills\*.*"
+  ${If} $DbDsnValue != ""
+    SetOutPath "${DATA}\skills"
+    File /r "skills\*.*"
+  ${EndIf}
   nsExec::ExecToLog 'icacls "${DATA}" /inheritance:r /grant:r "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)M" "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"'
   nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "$\"$INSTDIR\artex.exe$\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "${DISPLAY}"'
   nsExec::ExecToLog 'sc.exe description "${SERVICE}" "Serviço local DEFINITECH Network Security"'
