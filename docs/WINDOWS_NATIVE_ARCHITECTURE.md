@@ -445,7 +445,7 @@ A inspeção de `cmd/artex/main.go`, `config/config.go`, `server/auth.go` e `sel
 | Binários, DLLs e frontend embutido | `%ProgramFiles%\DEFINITECH\Network Security\` | Administrators/SYSTEM: modificar; serviço/usuários: leitura e execução |
 | Configuração | `%ProgramData%\DEFINITECH\Network Security\config.json` | Administrators/SYSTEM e identidade do serviço; sem leitura por usuários comuns |
 | Banco/artefatos locais, JWT key e logs | `%ProgramData%\DEFINITECH\Network Security\data\` | Somente serviço, Administrators e SYSTEM |
-| Skills instaladas | `%ProgramData%\DEFINITECH\Network Security\skills\` | Serviço: leitura; escrita somente por instalador/administradores |
+| Skills instaladas | `%ProgramFiles%\DEFINITECH\Network Security\skills\` | Serviço: leitura e execução; escrita somente por instalador/administradores |
 | Cache/temporários | subdiretório temporário protegido em ProgramData | Serviço: controle total; limpeza por política |
 
 O serviço não pode tentar gravar `jwt.key`, `config.json`, logs ou dados ao lado do executável em Program Files. No Windows, `config.BaseDir()` e `config.Path()` apontam para ProgramData; o host SCM passa o diretório `data` de ProgramData para `runWithContext`, e `server.New` recebe ProgramData como `keyDir`. As skills ficam em Program Files, somente leitura para o serviço.
