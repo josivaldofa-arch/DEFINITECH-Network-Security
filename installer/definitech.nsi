@@ -25,23 +25,23 @@ Var DataRoot
 
 Function .onInit
   ReadEnvStr $DataRoot "ProgramData"
-  CreateDirectory "$DataRoot\\DEFINITECH\\Network Security"
-  FileOpen $R9 "$DataRoot\\DEFINITECH\\Network Security\\nsis-installer.log" a
-  FileWrite $R9 "[$\{__DATE__} $\{__TIME__}] NSIS .onInit reached.$\r$\n"
+  CreateDirectory "$DataRoot\DEFINITECH\Network Security"
+  FileOpen $R9 "$DataRoot\DEFINITECH\Network Security\nsis-installer.log" a
+  FileWrite $R9 "NSIS .onInit reached.$\r$\n"
   FileClose $R9
 FunctionEnd
 
 Section "Instalar / reparar"
   ReadEnvStr $DataRoot "ProgramData"
-  FileOpen $R9 "$DataRoot\\DEFINITECH\\Network Security\\nsis-installer.log" a
-  FileWrite $R9 "NSIS install section entered.$\\r$\\n"
+  FileOpen $R9 "$DataRoot\DEFINITECH\Network Security\nsis-installer.log" a
+  FileWrite $R9 "NSIS install section entered.$\r$\n"
   FileClose $R9
   SetOutPath "$PLUGINSDIR"
   File "install-postgresql.ps1"
   nsExec::ExecToLog /TIMEOUT=900000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-postgresql.ps1" -ProgramDataRoot "$DataRoot\DEFINITECH\Network Security" -SkillDir "$INSTDIR\skills"'
   Pop $0
-  FileOpen $R9 "$DataRoot\\DEFINITECH\\Network Security\\nsis-installer.log" a
-  FileWrite $R9 "PostgreSQL bootstrap returned: $0.$\\r$\\n"
+  FileOpen $R9 "$DataRoot\DEFINITECH\Network Security\nsis-installer.log" a
+  FileWrite $R9 "PostgreSQL bootstrap returned: $0.$\r$\n"
   FileClose $R9
   ${If} $0 != 0
     MessageBox MB_ICONSTOP|MB_OK "A instalação/configuração do PostgreSQL falhou. O serviço DEFINITECH não será substituído. Consulte o log do instalador."
