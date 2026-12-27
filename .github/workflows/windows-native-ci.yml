@@ -55,7 +55,10 @@ jobs:
         run: go test -count=1 -timeout=2m -v ./internal/toolguard
 
       - name: Build ARTEX server with embedded UI
-        run: go build -tags embedui -trimpath -o artex.exe ./cmd/artex
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = "0"
+          go build -tags embedui -trimpath -o artex.exe ./cmd/artex
 
       - name: Verify executable
         shell: pwsh
