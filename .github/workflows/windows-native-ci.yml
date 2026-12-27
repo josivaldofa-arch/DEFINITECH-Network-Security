@@ -201,6 +201,23 @@ jobs:
           Stop-Service -Name $pgService
           Remove-Item Env:PGPASSWORD
           Write-Host "NSIS install, application health, PostgreSQL connection, repair, uninstall and data preservation passed."
+      - name: Collect package integration diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:ProgramData "DEFINITECH\\Network Security\\postgres-install.log"
+          if (Test-Path $log) {
+            Write-Host "=== PostgreSQL bootstrap progress ==="
+            Get-Content $log -Tail 200
+          } else {
+            Write-Host "PostgreSQL bootstrap progress log was not created."
+          }
+          Write-Host "=== Relevant services ==="
+          Get-Service -Name "DEFINITECH*" -ErrorAction SilentlyContinue | Format-Table -AutoSize
+          Write-Host "=== Relevant processes ==="
+          Get-Process -Name "DEFINITECH-Network-Security-Setup","postgres","initdb","pg_ctl","powershell" -ErrorAction SilentlyContinue |
+            Select-Object ProcessName, Id, CPU, StartTime | Format-Table -AutoSize
+
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
