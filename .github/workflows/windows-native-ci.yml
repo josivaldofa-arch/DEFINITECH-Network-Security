@@ -129,15 +129,15 @@ jobs:
         shell: pwsh
         timeout-minutes: 12
         run: |
-          $root = Join-Path $env:RUNNER_TEMP "DEFINITECH\\Network Security"
-          $prefix = Join-Path $env:RUNNER_TEMP "DEFINITECH\\PostgreSQL\\17"
+          $root = Join-Path $env:RUNNER_TEMP "DEFINITECH\Network Security"
+          $prefix = Join-Path $env:RUNNER_TEMP "DEFINITECH\PostgreSQL\17"
           $data = Join-Path $prefix "data"
           $skills = Join-Path $root "skills"
           & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "installer/install-postgresql.ps1" -ProgramDataRoot $root -SkillDir $skills -InstallPrefix $prefix -DataDirectory $data
           if ($LASTEXITCODE -ne 0) { throw "PostgreSQL provisioning script failed with exit code $LASTEXITCODE" }
           $config = Get-Content (Join-Path $root "config.json") -Raw | ConvertFrom-Json
           $env:PGPASSWORD = $config.database.password
-          $psql = Join-Path $prefix "bin\\psql.exe"
+          $psql = Join-Path $prefix "bin\psql.exe"
           & $psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 55432 -U definitech_ns -d definitech_ns -c "SELECT current_user, current_database();"
           if ($LASTEXITCODE -ne 0) { throw "Application role cannot connect to its dedicated database" }
           $externalListeners = @(Get-NetTCPConnection -State Listen -LocalPort 55432 -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -ne "127.0.0.1" })
