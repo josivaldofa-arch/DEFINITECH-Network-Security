@@ -153,6 +153,7 @@ try {
         $installerPath = Join-Path $downloadDir $installerName
         $downloadUrl = "https://get.enterprisedb.com/postgresql/$installerName"
         Write-Output "Baixando PostgreSQL $version do repositório oficial EDB..."
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -Uri $downloadUrl -OutFile $installerPath -UseBasicParsing
         $actualHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actualHash -ne $sha256) { throw "O SHA-256 do instalador PostgreSQL não confere. Esperado: $sha256; recebido: $actualHash." }
