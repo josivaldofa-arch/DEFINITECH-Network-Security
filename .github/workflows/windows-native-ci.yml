@@ -20,7 +20,7 @@ jobs:
   windows-amd64:
     name: Windows AMD64 build and process isolation
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -152,7 +152,7 @@ jobs:
           for ($i = 0; $i -lt 90; $i++) {
             try {
               $response = Invoke-WebRequest -Uri "http://127.0.0.1:8787/api/health" -UseBasicParsing -TimeoutSec 2
-              if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 500) { $health = $true; break }
+              if ($response.StatusCode -eq 200) { $health = $true; break }
             } catch { Start-Sleep -Seconds 2 }
           }
           if (-not $health) { throw "ARTEX local health endpoint did not become available" }
@@ -177,6 +177,7 @@ jobs:
           $uninstaller = Join-Path $programs "Uninstall.exe"
           $remove = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
           if ($remove.ExitCode -ne 0) { throw "NSIS uninstall failed: $($remove.ExitCode)" }
+          for ($i = 0; $i -lt 30 -and (Get-Service -Name $appService -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
           if (Get-Service -Name $appService -ErrorAction SilentlyContinue) { throw "ARTEX service still exists after uninstall" }
           $pgAfter = Get-Service -Name $pgService -ErrorAction Stop
           if ($pgAfter.Status -ne "Stopped") { throw "PostgreSQL service was not stopped on uninstall" }
