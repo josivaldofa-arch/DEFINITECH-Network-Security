@@ -91,6 +91,12 @@ func run(ctx context.Context, cfg Config, cmd *exec.Cmd, scope *cgroupScope, gro
 		samples = ticker.C
 	}
 	kill := func(exited bool) {
+		if runtime.GOOS == "windows" && scope != nil && scope.active {
+			// The Job Object owns the complete descendant tree. Do not fall back
+			// to taskkill/PID snapshots, which can miss detached descendants.
+			scope.Kill()
+			return
+		}
 		if scope != nil && scope.active {
 			scope.Kill()
 		}
