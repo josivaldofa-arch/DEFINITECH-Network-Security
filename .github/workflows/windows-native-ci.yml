@@ -6,7 +6,7 @@ on:
       - definitech/windows-native
   pull_request:
     branches:
-      - definitech/windows-native
+      - main
   workflow_dispatch:
 
 permissions:
