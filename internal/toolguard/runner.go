@@ -154,6 +154,9 @@ wait:
 			}
 		}
 	}
+	if scope != nil {
+		res.PeakMemoryBytes = max(res.PeakMemoryBytes, scope.PeakMemoryBytes())
+	}
 	res.KilledByCgroup = scope != nil && scope.active && scope.OOMKilled()
 	res.MemoryKilled = res.MemoryKilled || res.KilledByCgroup
 	if res.MemoryKilled {
