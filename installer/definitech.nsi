@@ -12,6 +12,7 @@ SetDateSave on
 !define SERVICE "DEFINITECHNetworkSecurity"
 !define PG_SERVICE_15 "DEFINITECHPostgreSQL15"
 !define PG_SERVICE_17 "DEFINITECHPostgreSQL17"
+!define PG_SERVICE_18 "DEFINITECHPostgreSQL18"
 !define DATA "$COMMONAPPDATA\DEFINITECH\Network Security"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -55,10 +56,15 @@ Section "Instalar / reparar"
   ${EndIf}
   nsExec::ExecToLog 'sc.exe description "${SERVICE}" "Serviço local DEFINITECH Network Security"'
 
+  IfFileExists "$COMMONAPPDATA\DEFINITECH\PostgreSQL\18\data\postgresql.conf" pg18 0
   IfFileExists "$COMMONAPPDATA\DEFINITECH\PostgreSQL\17\data\postgresql.conf" pg17 0
   IfFileExists "$COMMONAPPDATA\DEFINITECH\PostgreSQL\15\data\postgresql.conf" pg15 0
   MessageBox MB_ICONSTOP|MB_OK "A instância PostgreSQL DEFINITECH não foi localizada."
   Abort
+  pg18:
+    nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_18}"'
+    Pop $0
+    Goto dependency_done
   pg17:
     nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_17}"'
     Pop $0
@@ -91,8 +97,10 @@ Section "Uninstall"
   Sleep 1500
   nsExec::ExecToLog 'sc.exe delete "${SERVICE}"'
   ; Keep the dedicated PostgreSQL engine and its cluster to protect user data.
+  nsExec::ExecToLog 'sc.exe stop "${PG_SERVICE_18}"'
   nsExec::ExecToLog 'sc.exe stop "${PG_SERVICE_17}"'
   nsExec::ExecToLog 'sc.exe stop "${PG_SERVICE_15}"'
+  nsExec::ExecToLog 'sc.exe config "${PG_SERVICE_18}" start= demand'
   nsExec::ExecToLog 'sc.exe config "${PG_SERVICE_17}" start= demand'
   nsExec::ExecToLog 'sc.exe config "${PG_SERVICE_15}" start= demand'
   Delete "$SMPROGRAMS\DEFINITECH\Network Security.lnk"
