@@ -205,7 +205,10 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $log = Join-Path $env:ProgramData "DEFINITECH\Network Security\postgres-install.log"
+          $root = Join-Path $env:ProgramData "DEFINITECH\Network Security"
+          $nsisLog = Join-Path $root "nsis-installer.log"
+          $log = Join-Path $root "postgres-install.log"
+          if (Test-Path $nsisLog) { Write-Host "=== NSIS installer progress ==="; Get-Content $nsisLog -Tail 100 } else { Write-Host "NSIS startup log was not created." }
           if (Test-Path $log) {
             Write-Host "=== PostgreSQL bootstrap progress ==="
             Get-Content $log -Tail 200
@@ -217,6 +220,7 @@ jobs:
           Write-Host "=== Relevant processes ==="
           Get-Process -Name "DEFINITECH-Network-Security-Setup","postgres","initdb","pg_ctl","powershell" -ErrorAction SilentlyContinue |
             Select-Object ProcessName, Id, CPU, StartTime | Format-Table -AutoSize
+          Get-CimInstance Win32_Process -Filter "Name='DEFINITECH-Network-Security-Setup.exe'" | Select-Object ProcessId, ParentProcessId, CommandLine | Format-List
 
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
