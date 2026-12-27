@@ -68,3 +68,18 @@ func TestWindowsJobObjectCreationFailsClosed(t *testing.T) {
 		t.Fatal("Job Object handle is invalid")
 	}
 }
+
+func TestWindowsManagedProcessCloseTerminatesChild(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestGuardChild$")
+	cmd.Env = append(os.Environ(), "ARTEX_TEST_GUARD_CHILD=sleep")
+	managed, err := StartManagedProcess(cmd)
+	if err != nil {
+		t.Fatalf("start managed child: %v", err)
+	}
+	if managed.Command().Process == nil {
+		t.Fatal("managed process did not expose its process handle")
+	}
+	if err := managed.Close(); err != nil {
+		t.Fatalf("close managed child: %v", err)
+	}
+}
