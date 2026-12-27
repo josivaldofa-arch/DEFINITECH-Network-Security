@@ -94,10 +94,10 @@ func runWithContext(sigCtx context.Context, addr, dataDir, proxy string) int {
 				server.SetLogOutput(file)
 				defer file.Close()
 			} else {
-				fmt.Fprintf(os.Stderr, "[service] não foi possível abrir o log: %v\\n", openErr)
+				fmt.Fprintf(os.Stderr, "[service] não foi possível abrir o log: %v\n", openErr)
 			}
 		} else {
-			fmt.Fprintf(os.Stderr, "[service] não foi possível criar diretório de logs: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "[service] não foi possível criar diretório de logs: %v\n", err)
 		}
 	}
 	// Capture logs early so startup failures remain available in ProgramData.
