@@ -127,3 +127,96 @@ O ARTEX será adaptado incrementalmente. Docker poderá existir apenas como inte
 - Não executar correções de vulnerabilidades sem autorização explícita.
 - Não publicar releases nem alterar a branch `main` sem autorização.
 - Preservar funcionalidades e arquivos do upstream; adaptar incrementalmente e documentar remoções inevitáveis.
+
+
+## 9. Auditoria ampliada de compatibilidade (27/12/2026)
+
+Árvore completa da branch analisada: 1.059 entradas (arquivos e diretórios), sem truncamento da listagem.
+
+### 9.1 Skills e runtimes
+
+| Recurso | Dependências encontradas | Decisão para Windows |
+|---|---|---|
+| `skills/api-recon` | 6 scripts Python, 2 scripts JavaScript, Node/npm e dependências declaradas em `package.json`/lockfile | Manter scripts multiplataforma somente após testes Windows; empacotar runtime Python/Node isolado e dependências fixadas. Validar caminhos, subprocessos e certificados. |
+| `skills/playwright-cli` | Playwright CLI, Node/npm, Chromium e comandos de shell/trampolins | Instalar versão fixada de Playwright e Chromium para Windows; executar sem administrador, com perfil temporário isolado e limites. Não usar `npx ...@latest` em runtime de produção. |
+| `skills/scopesentry` | Integração com instância/serviço MCP ScopeSentry externo | Tratar como integração opcional; não bloquear instalação ou operação básica. Mostrar estado indisponível quando não configurado. |
+| Sandbox Docker atual | Debian, Bash, Python 3.12, Node 22, Playwright/Chromium, nmap, nping, ping, curl, wget, git, jq, ripgrep, DNS utils, netcat, whois e bibliotecas de Chromium | Não transportar essa imagem como requisito. Criar catálogo de ferramentas Windows e instalar somente dependências necessárias, verificadas e versionadas. |
+
+A árvore também contém scripts de deploy e administração Linux (`install.sh`, `update.sh`, `reset-password.sh`, `scripts/artex-sandbox-firewall.sh`, `scripts/deploy-lib.sh`), gateway Linux e diversos testes com sufixos/plataformas específicas. Esses scripts não podem ser chamados pelo caminho Windows. A distribuição Windows terá seus próprios scripts PowerShell/instalador; os originais upstream permanecem preservados.
+
+### 9.2 Auditoria do executor atual
+
+O código de `internal/toolguard` confirma:
+
+- Windows inicia comandos por `powershell -NoProfile -NonInteractive -Command`.
+- `proc_windows.go` não cria grupo de processos; encerra usando `taskkill /T /F /PID` e `Process.Kill()`.
+- `killProcessIDs` é no-op em Windows.
+- Não há Job Object, limite de processos ativos, limite de memória por árvore, nem encerramento garantido de descendentes fora da árvore reconhecida pelo `taskkill`.
+- O executor atual configura timeout e captura de saída, mas o limite de memória efetivo e a contenção de processos Windows não equivalem ao cgroup Linux.
+- A execução direta do PowerShell continua sendo um shell genérico; o filtro de comandos perigosos do SDK não substitui uma fronteira de autorização por ação. O produto Windows precisa de um broker de ações com allowlist e autorização separada para mudanças no sistema.
+
+### 9.3 Projeto técnico do executor Windows
+
+Implementação prevista, ainda não iniciada:
+
+1. Criar Job Object exclusivo por invocação.
+2. Configurar `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, limite de processos ativos, limite de memória por job e contabilização.
+3. Criar processo suspenso, atribuí-lo ao Job Object antes de executar código, então retomar a thread primária. Se a atribuição falhar, encerrar o processo e falhar fechado.
+4. Herdar apenas handles necessários; usar pipes com limite de saída, diretório de trabalho restrito e ambiente sanitizado.
+5. Timeout/cancelamento fecha ou termina o Job Object, eliminando todos os descendentes associados.
+6. Testar árvore de processos, subprocessos aninhados, processos que tentam escapar, limite de memória, PID, timeout, cancelamento, pipes bloqueados e execução simultânea.
+7. Executar sob conta de serviço de privilégio mínimo; não conceder token administrativo ao processo do agente.
+
+A API oficial de Job Objects oferece gerenciamento de grupos, limites e encerramento conjunto. A associação deve ocorrer antes do código não confiável começar, pois memória alocada antes da associação não é contabilizada retroativamente. Referências: Microsoft Learn — Job Objects e AssignProcessToJobObject.
+
+### 9.4 PostgreSQL e provisionamento
+
+- O site oficial do PostgreSQL direciona usuários Windows ao instalador interativo da EDB; o instalador oferece modo silencioso e registra o servidor como serviço.
+- A instalação exige elevação administrativa. O provisionamento deverá gerar segredo aleatório por instalação, nunca reutilizar senha padrão `postgres`, restringir escuta a loopback por padrão e criar usuário/database dedicados para ARTEX.
+- A configuração atual usa porta 5433 por padrão no exemplo, enquanto o instalador EDB usa 5432 como padrão; o instalador DEFINITECH deve reservar/verificar uma porta e escrever o DSN real no arquivo protegido de ProgramData.
+- Não embutir nem distribuir uma senha fixa. Não alterar nem remover instâncias PostgreSQL existentes sem confirmação e detecção inequívoca de propriedade do produto.
+- Avaliar atualizações do PostgreSQL como operação própria, com verificação de compatibilidade e migração; a atualização do aplicativo não deve atualizar o banco automaticamente.
+
+### 9.5 Instalador escolhido
+
+Decisão preliminar: **NSIS para gerar um único instalador EXE**, sujeito a protótipo e validação.
+
+Motivos:
+- Licença zlib/libpng compatível com distribuição comercial, sem a taxa de manutenção comercial do WiX v5 ou a licença comercial do Inno Setup 7.
+- Suporta instalação x64, tarefas personalizadas, atalhos, execução elevada e lógica de instalação/desinstalação.
+- O instalador chamará comandos controlados do próprio serviço Go para registrar, iniciar, parar e remover o serviço; não delegará lógica crítica a scripts shell genéricos.
+- Download de dependências externas só ocorrerá com versões fixadas, assinatura/checksum verificados e logs. O PostgreSQL EDB será instalado sob consentimento explícito, com senha gerada durante o setup.
+- Avaliar MSI apenas se clientes corporativos exigirem implantação via GPO/Intune; nesse caso, revisar custo/licença do toolchain antes da escolha.
+
+### 9.6 Licença e comercialização
+
+O projeto está sob AGPL-3.0. A seção 13 exige que versões modificadas que ofereçam interação remota por rede disponibilizem aos usuários remotos acesso gratuito ao código-fonte correspondente da versão modificada. A distribuição de binários também aciona obrigações de disponibilização do código-fonte correspondente e avisos/licença conforme os termos aplicáveis. A estratégia comercial não deve prometer código fechado para um derivado do ARTEX sem análise jurídica especializada. A licença não impede cobrar por instalação, suporte, hospedagem ou serviços, desde que as obrigações de licença sejam cumpridas.
+
+### 9.7 CI Windows e critérios adicionais
+
+Workflow proposto em `windows-latest`, sem publicar release:
+
+- Build frontend com lockfile e build Go para Windows AMD64.
+- `go test ./...` em runner Windows com PostgreSQL de teste.
+- Testes específicos de Job Objects e subprocessos.
+- Inicialização do serviço e verificação do health endpoint.
+- Smoke test da interface estática embutida.
+- Instalação/desinstalação silenciosa do NSIS em máquina limpa de CI e verificação de serviços, atalhos e diretórios.
+- Artefatos de CI internos para inspeção; nenhuma release pública automática.
+
+## 10. Decisões consolidadas
+
+1. Base de produto: ARTEX upstream; melhorias FailSafe serão avaliadas e portadas individualmente, nunca incorporadas às cegas.
+2. Runtime principal: Go + frontend estático embutido + serviço Windows + launcher.
+3. Banco: PostgreSQL local gerenciado, sem senha padrão e sem mexer em instâncias de terceiros.
+4. Executor: Job Objects com processo suspenso e atribuição prévia; falha fechada se não conseguir aplicar limites.
+5. Instalador: NSIS EXE como primeira opção, com serviço instalado pelo próprio binário.
+6. Docker/WSL/VM: opcionais e fora do caminho padrão.
+7. Ferramentas: matriz por recurso; não haverá promessa de paridade com Linux para ferramentas sem equivalente.
+8. Gateway transparente: indisponível na primeira edição Windows; proxy explícito poderá ser avaliado separadamente.
+9. Segurança: shell genérico não poderá autorizar sozinho mudanças administrativas; remediação continuará exigindo consentimento explícito do operador.
+10. Branch e publicação: continuar em `definitech/windows-native`; `main` intocada e sem release pública.
+
+## 11. Próxima etapa de engenharia
+
+Concluir auditoria de pontos de entrada de processos e permissões do agente (Bash, ferramentas customizadas, MCP/stdio, scripts de skill e ações administrativas). Em seguida, implementar primeiro um protótipo isolado do executor Windows e seus testes automatizados, antes de integrar o restante do produto. O serviço/instalador só será implementado depois que esse limite de segurança estiver testado.
