@@ -85,8 +85,22 @@ func runWithContext(sigCtx context.Context, addr, dataDir, proxy string) int {
 
 	printBanner(addr)
 
-	// capture backend logs into the in-memory sink (still to stderr) so the /logs
-	// page can show a live log stream. Do this first, to catch startup logs too.
+	// Windows services have no interactive stderr. Persist startup and runtime
+	// diagnostics under ProgramData before redirecting the standard logger.
+	if runtime.GOOS == "windows" {
+		logDir := filepath.Join(config.BaseDir(), "logs")
+		if err := os.MkdirAll(logDir, 0o700); err == nil {
+			if file, openErr := os.OpenFile(filepath.Join(logDir, "service.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); openErr == nil {
+				server.SetLogOutput(file)
+				defer file.Close()
+			} else {
+				fmt.Fprintf(os.Stderr, "[service] não foi possível abrir o log: %v\\n", openErr)
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "[service] não foi possível criar diretório de logs: %v\\n", err)
+		}
+	}
+	// Capture logs early so startup failures remain available in ProgramData.
 	server.StartLogCapture()
 
 	// Self-update bootstrap: swap in a staged binary, or count a post-swap boot
