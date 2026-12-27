@@ -34,7 +34,7 @@ function Set-AppDataAcl([string]$Path) {
 function Invoke-Psql([string]$PsqlPath, [string]$Sql, [string]$SuperPassword, [switch]$Capture) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $PsqlPath
-    $psi.Arguments = "-X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p $Port -U postgres -d postgres"
+    $psi.Arguments = "-X -q -t -A -v ON_ERROR_STOP=1 -h 127.0.0.1 -p $Port -U postgres -d postgres"
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardInput = $true
