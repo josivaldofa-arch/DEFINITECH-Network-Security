@@ -232,6 +232,9 @@ func detectDeployDir(hostDataDir string) string {
 func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request) {
 	current := BuildVersion
 	mode := "binary"
+	if runtime.GOOS == "windows" {
+		mode = "installer"
+	}
 	if selfupdate.InDocker() {
 		mode = "docker"
 	}
@@ -241,10 +244,13 @@ func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request) {
 		"mode":        mode,
 		"os":          runtime.GOOS,
 		"arch":        runtime.GOARCH,
-		"has_backup":  selfupdate.HasBackup(),
+		"has_backup":  runtime.GOOS != "windows" && selfupdate.HasBackup(),
 		"repo":        selfupdate.Repo,
 		"boot_notice": boot.Detail,
 		"rolled_back": boot.RolledBack,
+	}
+	if mode == "installer" {
+		out["reason"] = "Atualizações do Windows são distribuídas pelo instalador assinado da DEFINITECH."
 	}
 	if mode == "docker" {
 		out["deploy_tag"] = strings.TrimSpace(os.Getenv("ARTEX_TAG"))
@@ -301,6 +307,10 @@ func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request) {
 // 立刻返回 202，实际工作在后台 goroutine 上跑：整包下载可能要几分钟，
 // 挂在请求上会被反代超时掐断。进度走 /api/update/stream。
 func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
+	if runtime.GOOS == "windows" {
+		writeErr(w, http.StatusForbidden, "Atualizações do Windows devem ser aplicadas pelo instalador DEFINITECH.")
+		return
+	}
 	current := BuildVersion
 
 	// 走缓存：确保装上的就是用户在界面上看到并确认的那个版本。
@@ -352,6 +362,10 @@ func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
 
 // updateRollback 主动退回上一版本（换装前备份的 artex.old）。
 func (s *Server) updateRollback(w http.ResponseWriter, r *http.Request) {
+	if runtime.GOOS == "windows" {
+		writeErr(w, http.StatusForbidden, "Rollback do Windows deve ser executado pelo instalador DEFINITECH.")
+		return
+	}
 	if _, running := updHub.snapshot(); running {
 		writeErr(w, 409, "更新正在进行中，无法回滚")
 		return
