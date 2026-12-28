@@ -192,6 +192,21 @@ func wireAgentAugment(pg *db.DB, skillDir, defaultWorkDir string, hostTools func
 	}
 }
 
+
+func preferredToolRowsByKey(rows []*db.Tool) map[string]*db.Tool {
+	byKey := make(map[string]*db.Tool, len(rows))
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		current, exists := byKey[row.Key]
+		if !exists || (row.System && !current.System) {
+			byKey[row.Key] = row
+		}
+	}
+	return byKey
+}
+
 func isBrowserScreenshotTool(name string) bool {
 	name = strings.ToLower(strings.TrimSpace(name))
 	return strings.Contains(name, "screenshot") || strings.Contains(name, "take_screenshot")
@@ -278,10 +293,7 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 			log.Printf("[tools] 读取工具表失败，按代码默认放行: %v", err)
 			return tools
 		}
-		byKey := make(map[string]*db.Tool, len(rows))
-		for _, t := range rows {
-			byKey[t.Key] = t
-		}
+		byKey := preferredToolRowsByKey(rows)
 		runInfo := agent.RunInfoFrom(ctx)
 		resolve := func(t actool.CoreTool, row *db.Tool) actool.CoreTool {
 			var schema map[string]any
