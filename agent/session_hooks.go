@@ -122,14 +122,12 @@ func normalizeSessionToolInput(name string, input []byte, schemas map[string]map
 	if err := json.Unmarshal(input, &args); err != nil {
 		return input
 	}
-	schema, ok := schemas[args.ToolName]
-	if !ok {
-		return input
-	}
 	if len(args.Params) == 0 {
 		args.Params = json.RawMessage("{}")
 	}
-	args.Params = injectDefaults(args.Params, schema)
+	if schema, ok := schemas[args.ToolName]; ok {
+		args.Params = injectDefaults(args.Params, schema)
+	}
 	out, err := json.Marshal(args)
 	if err != nil {
 		return input
