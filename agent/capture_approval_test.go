@@ -183,6 +183,7 @@ func TestCaptureMandatoryToolApprovalLifecycle(t *testing.T) {
 					t.Error(err)
 				}
 			})
+			ctx = WithSessionHooks(ctx, g.Hooks())
 			turn, executions := 0, 0
 			provider := captureUsageProvider{stream: func(_ context.Context, yield func(llm.StreamEvent, error) bool) {
 				turn++
