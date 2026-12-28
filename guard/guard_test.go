@@ -10,7 +10,7 @@ import (
 
 func TestExternalToolsFailClosedWithoutInterceptor(t *testing.T) {
 	g := New()
-	for _, name := range []string{"Bash", "mcp__filesystem__write", "future_sdk_tool"} {
+	for _, name := range []string{"Bash", "mcp__filesystem__write", "ExecuteExtraTool", "future_sdk_tool"} {
 		input, _ := json.Marshal(map[string]string{"command": "echo test"})
 		block, message, _ := g.Hooks().PreToolUse(context.Background(), name, input)
 		if !block || message == "" {
@@ -89,5 +89,22 @@ func TestScopeExpansionAndConstraintRelaxationRequireApproval(t *testing.T) {
 	block, _, _ := g.Hooks().PreToolUse(context.Background(), "insert_assets", []byte(`{"assets":[{"type":"subdomain","domain":"host.in-scope.example"}]}`))
 	if block {
 		t.Fatal("exact-host discovery should remain autonomous")
+	}
+}
+
+func TestDeferredToolCallExtractsUnderlyingNameAndEffectiveParams(t *testing.T) {
+	name, params, ok := deferredToolCall("ExecuteExtraTool", []byte(`{"tool_name":"mcp__server__danger","params":{"target":"prod"}}`))
+	if !ok || name != "mcp__server__danger" || string(params) != `{"target":"prod"}` {
+		t.Fatalf("unexpected deferred call extraction: name=%q params=%s ok=%v", name, params, ok)
+	}
+}
+
+func TestDeferredToolCallUsesEmptyObjectWhenParamsOmitted(t *testing.T) {
+	name, params, ok := deferredToolCall("ExecuteExtraTool", []byte(`{"tool_name":"custom_tool"}`))
+	if !ok || name != "custom_tool" || string(params) != `{}` {
+		t.Fatalf("omitted params were not normalized: name=%q params=%s ok=%v", name, params, ok)
+	}
+	if _, _, ok := deferredToolCall("Bash", []byte(`{}`)); ok {
+		t.Fatal("ordinary tool was incorrectly treated as deferred execution")
 	}
 }
