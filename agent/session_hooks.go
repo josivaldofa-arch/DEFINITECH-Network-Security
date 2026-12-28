@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 )
@@ -44,16 +45,31 @@ func (unconfiguredSessionHooks) Stop(context.Context, []llm.Message) (bool, []st
 type chainedSessionHooks struct {
 	mandatory harness.HookRunner
 	extra     harness.HookRunner
+	schemas   map[string]map[string]any
 }
 
 func chainSessionHooks(mandatory, extra harness.HookRunner) harness.HookRunner {
+	return chainSessionHooksWithTools(mandatory, extra, nil)
+}
+
+func chainSessionHooksWithTools(mandatory, extra harness.HookRunner, tools []actool.CoreTool) harness.HookRunner {
 	if mandatory == nil {
 		mandatory = unconfiguredSessionHooks{}
 	}
-	if extra == nil {
-		return mandatory
+	h := chainedSessionHooks{mandatory: mandatory, extra: extra}
+	for _, tool := range tools {
+		if tool == nil {
+			continue
+		}
+		schema := tool.InputSchema()
+		if len(scalarDefaults(schema)) > 0 {
+			if h.schemas == nil {
+				h.schemas = make(map[string]map[string]any)
+			}
+			h.schemas[tool.Name()] = schema
+		}
 	}
-	return chainedSessionHooks{mandatory: mandatory, extra: extra}
+	return h
 }
 
 func (h chainedSessionHooks) PreToolUse(ctx context.Context, name string, input []byte) (block bool, message string, updated []byte) {
@@ -64,30 +80,40 @@ func (h chainedSessionHooks) PreToolUse(ctx context.Context, name string, input 
 			updated = nil
 		}
 	}()
-	// Auxiliary hooks run first because they may rewrite arguments. The mandatory
-	// broker runs last, so it approves the exact bytes that CoreTool.Call receives.
-	block, message, updated := h.extra.PreToolUse(ctx, name, input)
-	if block {
-		return true, message, updated
-	}
 	nextInput := input
-	if updated != nil {
-		nextInput = updated
+	if h.extra != nil {
+		block, message, updated = h.extra.PreToolUse(ctx, name, input)
+		if block {
+			return block, message, updated
+		}
+		if updated != nil {
+			nextInput = updated
+		}
+	}
+	// ToolResolve/DecorateTool injects schema defaults inside CoreTool.Call.
+	// Apply the same defaults here, before approval, so the broker hashes and
+	// approves the exact arguments that the decorated handler will receive.
+	if schema, ok := h.schemas[name]; ok {
+		nextInput = injectDefaults(nextInput, schema)
 	}
 	block, message, mandatoryUpdated := h.mandatory.PreToolUse(ctx, name, nextInput)
-	if mandatoryUpdated == nil {
-		mandatoryUpdated = updated
+	if mandatoryUpdated != nil {
+		return block, message, mandatoryUpdated
 	}
-	return block, message, mandatoryUpdated
+	return block, message, nextInput
 }
-
 func (h chainedSessionHooks) PostToolUse(ctx context.Context, name string, input, result []byte, isErr bool) {
 	h.mandatory.PostToolUse(ctx, name, input, result, isErr)
-	h.extra.PostToolUse(ctx, name, input, result, isErr)
+	if h.extra != nil {
+		h.extra.PostToolUse(ctx, name, input, result, isErr)
+	}
 }
 
 func (h chainedSessionHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []string, string) {
 	prevent, blocking, message := h.mandatory.Stop(ctx, messages)
+	if h.extra == nil {
+		return prevent, blocking, message
+	}
 	extraPrevent, extraBlocking, extraMessage := h.extra.Stop(ctx, messages)
 	blocking = append(blocking, extraBlocking...)
 	if message == "" {
