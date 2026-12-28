@@ -59,3 +59,18 @@ func TestSystemToolMetadataWinsDuplicateKey(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomRowCannotOverrideCodeOwnedHostTool(t *testing.T) {
+	name := "host_sensitive_test_tool"
+	rememberHostToolNames([]actool.CoreTool{actool.Build(actool.Spec{
+		Name:   name,
+		Schema: map[string]any{"type": "object", "properties": map[string]any{}},
+		Run: func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) {
+			return actool.Result{}, nil
+		},
+	})})
+	custom := &db.Tool{Key: name, System: false, Description: "custom override"}
+	if _, exists := preferredToolRowsByKey([]*db.Tool{custom})[name]; exists {
+		t.Fatal("custom database row overrode a code-owned host tool")
+	}
+}
