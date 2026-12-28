@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 )
@@ -92,5 +94,30 @@ func TestSessionHookPanicFailsClosed(t *testing.T) {
 	block, message, _ := chain.PreToolUse(context.Background(), "Bash", []byte(`{"command":"whoami"}`))
 	if !block || message == "" {
 		t.Fatalf("hook panic did not fail closed: block=%v message=%q", block, message)
+	}
+}
+
+func TestToolSchemaDefaultsAreApprovedBeforeExecution(t *testing.T) {
+	tool := actool.Build(actool.Spec{
+		Name: "set_constraints",
+		Schema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"type": map[string]any{"type": "string", "default": "allow"},
+			},
+		},
+		Run: func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) {
+			return actool.Result{}, nil
+		},
+	})
+	mandatory := &captureSessionHook{}
+	hooks := chainSessionHooksWithTools(mandatory, nil, []actool.CoreTool{tool})
+	block, _, updated := hooks.PreToolUse(context.Background(), "set_constraints", []byte(`{}`))
+	if block {
+		t.Fatal("tool defaults unexpectedly blocked")
+	}
+	want := `{"type":"allow"}`
+	if mandatory.input != want || string(updated) != want {
+		t.Fatalf("mandatory broker saw %q and returned %q; want normalized input %q", mandatory.input, updated, want)
 	}
 }
