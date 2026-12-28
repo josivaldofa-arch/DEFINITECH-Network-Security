@@ -73,6 +73,7 @@ func TestCaptureApprovalLifecycle(t *testing.T) {
 					t.Error(err)
 				}
 			})
+			ctx = WithSessionHooks(ctx, g.Hooks())
 			turn, executions := 0, 0
 			provider := captureUsageProvider{stream: func(_ context.Context, yield func(llm.StreamEvent, error) bool) {
 				turn++
@@ -98,7 +99,7 @@ func TestCaptureApprovalLifecycle(t *testing.T) {
 					return tool.Text("probe succeeded"), nil
 				},
 			})
-			_, _, err := captureRun(ctx, agentcore.Options{Provider: provider, Tools: []tool.CoreTool{probe}, Hooks: g.Hooks(),
+			_, _, err := captureRun(ctx, agentcore.Options{Provider: provider, Tools: []tool.CoreTool{probe},
 				PermissionMode: permission.ModeBypass, WorkingDir: t.TempDir(), MaxTurns: 2}, "record this review", nil)
 			if err != nil {
 				t.Fatal(err)
@@ -205,7 +206,7 @@ func TestCaptureMandatoryToolApprovalLifecycle(t *testing.T) {
 				},
 			})
 			_, _, err := captureRun(ctx, agentcore.Options{
-				Provider: provider, Tools: []tool.CoreTool{probe}, Hooks: g.Hooks(),
+				Provider: provider, Tools: []tool.CoreTool{probe},
 				PermissionMode: permission.ModeBypass, WorkingDir: t.TempDir(), MaxTurns: 2,
 			}, "request external operation", nil)
 			if err != nil {
