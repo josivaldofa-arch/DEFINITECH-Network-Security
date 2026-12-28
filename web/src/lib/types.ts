@@ -1690,6 +1690,7 @@ export interface InterceptAudit {
   tool_use_id?: string;
   correlation: "exact" | "ambiguous" | "unavailable";
   input_digest: string;
+  action_digest?: string;
   user_message: string;
   user_truncated?: boolean;
   context:

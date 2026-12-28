@@ -158,9 +158,12 @@ func TestCaptureMandatoryToolApprovalLifecycle(t *testing.T) {
 	for _, tc := range []struct {
 		name, status, execution string
 		approve                 bool
+		mutateInput             bool
+		replay                  bool
 	}{
-		{"human_allow", "allowed", "succeeded", true},
-		{"human_deny", "denied", "not_executed", false},
+		{"human_allow", "allowed", "succeeded", true, false, true},
+		{"human_deny", "denied", "not_executed", false, false, false},
+		{"human_allow_mutated_input", "allowed", "not_executed", true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := guard.NewWithInterceptor(ic)
@@ -179,8 +182,20 @@ func TestCaptureMandatoryToolApprovalLifecycle(t *testing.T) {
 					return
 				}
 				decisions++
+				if tc.mutateInput {
+					if _, err := d.Exec(`UPDATE intercept_pending SET tool_input=$2 WHERE id=$1`, detail.ID, []byte(`{"tampered":true}`)); err != nil {
+						t.Error(err)
+						return
+					}
+				}
 				if err := ic.Decide(detail.ID, tc.approve); err != nil {
 					t.Error(err)
+					return
+				}
+				if tc.replay {
+					if err := ic.Decide(detail.ID, true); err != intercept.ErrAlreadyDecided {
+						t.Errorf("replayed approval returned %v, want ErrAlreadyDecided", err)
+					}
 				}
 			})
 			ctx = WithSessionHooks(ctx, g.Hooks())
@@ -228,11 +243,12 @@ func TestCaptureMandatoryToolApprovalLifecycle(t *testing.T) {
 				detail.Audit.ExecutionStatus != tc.execution ||
 				detail.Audit.Correlation != "exact" ||
 				detail.Audit.ToolUseID != "external-call" ||
-				detail.Audit.InputDigest == "" {
+				detail.Audit.InputDigest == "" ||
+				detail.Audit.ActionDigest == "" {
 				t.Fatalf("approval was not bound to the exact tool call: row=%+v audit=%+v", detail.Status, detail.Audit)
 			}
 			wantExecutions := 0
-			if tc.approve {
+			if tc.approve && !tc.mutateInput {
 				wantExecutions = 1
 			}
 			if executions != wantExecutions {

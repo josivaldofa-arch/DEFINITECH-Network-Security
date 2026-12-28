@@ -731,6 +731,11 @@ export function ApprovalDetail({
                     {ui("screen.be389dfbe3fa68")}
                     {audit.input_digest}
                   </div>
+                  {audit.action_digest ? (
+                    <div>
+                      Action SHA-256: {audit.action_digest}
+                    </div>
+                  ) : null}
                   <div>
                     {ui("screen.dca3524c282048")}
                     {audit.config_digest || ui("screen.7450cc5b16e245")}

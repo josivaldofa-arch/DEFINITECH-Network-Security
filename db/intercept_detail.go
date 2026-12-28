@@ -24,6 +24,7 @@ type InterceptAudit struct {
 	ToolUseID        string                  `json:"tool_use_id,omitempty"`
 	Correlation      string                  `json:"correlation"` // exact | ambiguous | unavailable
 	InputDigest      string                  `json:"input_digest"`
+	ActionDigest     string                  `json:"action_digest,omitempty"`
 	UserMessage      string                  `json:"user_message"`
 	UserTruncated    bool                    `json:"user_truncated,omitempty"`
 	Context          []InterceptContextEntry `json:"context"`
@@ -122,5 +123,27 @@ func (d *DB) CompleteIntercept(id int64, runID, toolUseID, status, output string
 		WHERE id=$1 AND audit->>'run_id'=$2 AND audit->>'tool_use_id'=$3
 		AND audit->>'effective_action'='allow' AND audit->>'execution_status'='awaiting_result'`,
 		id, runID, toolUseID, patch)
+	return err
+}
+ 
+// MarkInterceptNotExecuted records that a manually approved call was rejected
+// before execution because its immutable approval binding no longer matched.
+func (d *DB) MarkInterceptNotExecuted(id int64, actionDigest, reason string) error {
+	if actionDigest == "" {
+		return nil
+	}
+	patch, err := json.Marshal(map[string]any{
+		"execution_status":   "not_executed",
+		"decision_reason":    reason,
+		"execution_ended_at": time.Now().UTC(),
+	})
+	if err != nil {
+		return err
+	}
+	_, err = d.Exec(`UPDATE intercept_pending SET audit=audit || $3::jsonb
+		WHERE id=$1 AND status='allowed'
+		AND audit->>'effective_action'='allow'
+		AND audit->>'execution_status' IN ('awaiting_result','unknown')
+		AND audit->>'action_digest'=$2`, id, actionDigest, patch)
 	return err
 }

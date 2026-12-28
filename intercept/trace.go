@@ -171,7 +171,7 @@ func (t *Trace) Finish() {
 	}
 }
 
-func auditFor(ctx context.Context, dec Decision, input []byte, status string) *db.InterceptAudit {
+func auditFor(ctx context.Context, dec Decision, convID int64, toolName string, input []byte, status string) *db.InterceptAudit {
 	a, ok := ctx.Value(callKey{}).(db.InterceptAudit)
 	if !ok {
 		a = db.InterceptAudit{Correlation: "unavailable", InputDigest: digestInput(input), CapturedAt: time.Now().UTC()}
@@ -181,6 +181,9 @@ func auditFor(ctx context.Context, dec Decision, input []byte, status string) *d
 	a.ModelInput, a.ModelInputDigest = dec.ModelInput, dec.ModelInputDigest
 	a.RuleName, a.ConfigDigest, a.ProfileID = dec.RuleName, dec.ConfigDigest, dec.ProfileID
 	a.ExecutionStatus = "not_started"
+	taskID, agentName := taskInfoFromCtx(ctx)
+	a.InputDigest = digestInput(input)
+	a.ActionDigest = digestAction(convID, taskID, agentName, toolName, a.RunID, a.ToolUseID, a.InputDigest)
 	if status == "allowed" {
 		a.EffectiveAction, a.ExecutionStatus = "allow", "awaiting_result"
 		if a.Correlation != "exact" {
@@ -208,7 +211,24 @@ func (i *Interceptor) bindResult(ctx context.Context, id int64, audit *db.Interc
 	})
 }
 
+func digestAction(convID int64, taskID, agentName, toolName, runID, toolUseID, inputDigest string) string {
+	payload, _ := json.Marshal(struct {
+		ConversationID int64  `json:"conversation_id"`
+		TaskID         string `json:"task_id"`
+		AgentName      string `json:"agent_name"`
+		ToolName       string `json:"tool_name"`
+		RunID          string `json:"run_id"`
+		ToolUseID      string `json:"tool_use_id"`
+		InputDigest    string `json:"input_digest"`
+	}{convID, taskID, agentName, toolName, runID, toolUseID, inputDigest})
+	h := sha256.Sum256(payload)
+	return hex.EncodeToString(h[:])
+}
+
 func digestInput(input []byte) string {
+	if len(input) == 0 {
+		input = []byte("{}")
+	}
 	var value any
 	d := json.NewDecoder(bytes.NewReader(input))
 	d.UseNumber()

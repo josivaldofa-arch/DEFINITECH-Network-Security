@@ -159,3 +159,20 @@ O workflow Windows foi ampliado para formatar os arquivos alterados e executar `
 9. Validar a trilha de auditoria completa, incluindo resultado e verificação posterior.
 
 **Estado:** a primeira barreira obrigatória está implementada na branch de desenvolvimento; a validação Windows e as lacunas acima continuam abertas. A branch `main` não foi alterada.
+
+## Atualização de implementação — 28/12/2026
+
+A aprovação humana agora recebe uma vinculação criptográfica da chamada completa, não apenas dos argumentos isolados. O SHA-256 (action_digest) inclui conversa, tarefa, agente, ferramenta, identificadores da execução e da chamada no SDK e o digest dos argumentos efetivos.
+
+Antes de liberar a ferramenta após uma decisão humana, o broker consulta novamente o registro persistido e exige:
+- decisão manual e estado aprovado;
+- correlação exata e identificador de chamada não vazio;
+- ferramenta, conversa, tarefa e agente inalterados;
+- argumentos persistidos idênticos aos argumentos que aguardam execução;
+- input_digest e action_digest iguais aos valores capturados antes da espera.
+
+Qualquer divergência, impossibilidade de correlação ou falha na leitura bloqueia a execução. O registro é marcado como not_executed quando a divergência pode ser persistida. A decisão continua vinculada a um único registro pendente; uma segunda decisão retorna ErrAlreadyDecided.
+
+Foram adicionados testes para digest por contexto/ferramenta/argumentos, rejeição de parâmetros ou contexto alterados, correlação ambígua, replay da decisão, cancelamento, timeout negado e indisponibilidade do banco. A suíte Linux usa PostgreSQL efêmero para executar os testes reais do fluxo SDK → hook → aprovação → execução; o runner Windows mantém os testes focados que não dependem de um PostgreSQL local.
+
+**Limitações que permanecem abertas:** vincular também o digest da definição/configuração de ferramentas personalizadas (templates de comando, script e HTTP) à aprovação; formalizar e auditar a autorização administrativa de inicialização de processos MCP; e validar integralmente os cenários de execução e verificação pós-ação no Windows. Portanto, esta atualização fortalece o vínculo da aprovação, mas não declara o broker pronto para produção.
