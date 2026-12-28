@@ -12,7 +12,6 @@ import (
 // WebFetch before the SDK builds the registry, so every agent role gets the
 // same memory/timeout guards and proxy/TLS settings.
 func newAgentSession(ctx context.Context, opts agentcore.Options) *agentcore.Session {
-	opts.Hooks = chainSessionHooks(sessionHooksFromContext(ctx), opts.Hooks)
 	if opts.Tools == nil {
 		opts.Tools = guardedDefaultTools()
 	} else if opts.EnableWebFetch {
@@ -26,5 +25,8 @@ func newAgentSession(ctx context.Context, opts agentcore.Options) *agentcore.Ses
 			InsecureTLS: opts.WebFetchInsecureTLS,
 		}))
 	}
+	// Resolve schema defaults before the mandatory broker so approval covers the
+	// same arguments that DecorateTool.Call will eventually pass to the handler.
+	opts.Hooks = chainSessionHooksWithTools(sessionHooksFromContext(ctx), opts.Hooks, opts.Tools)
 	return agentcore.NewSession(opts)
 }
