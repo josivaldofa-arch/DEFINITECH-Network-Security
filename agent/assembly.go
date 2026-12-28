@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"runtime/debug"
+	"strings"
 
 	"github.com/Autumn-27/artex/internal/toolguard"
 	actool "github.com/Autumn-27/norma/tool"
@@ -89,7 +90,7 @@ func dedupeToolNames(base, extra []actool.CoreTool) []actool.CoreTool {
 		if t == nil {
 			return
 		}
-		name := t.Name()
+		name := strings.ToLower(strings.TrimSpace(t.Name()))
 		if _, exists := seen[name]; exists {
 			if supplemental {
 				log.Printf("[tools] duplicate supplemental tool %q ignored; existing registration wins", name)
