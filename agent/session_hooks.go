@@ -57,7 +57,9 @@ func chainSessionHooks(mandatory, extra harness.HookRunner) harness.HookRunner {
 }
 
 func (h chainedSessionHooks) PreToolUse(ctx context.Context, name string, input []byte) (bool, string, []byte) {
-	block, message, updated := h.mandatory.PreToolUse(ctx, name, input)
+	// Auxiliary hooks run first because they may rewrite arguments. The mandatory
+	// broker runs last, so it approves the exact bytes that CoreTool.Call receives.
+	block, message, updated := h.extra.PreToolUse(ctx, name, input)
 	if block {
 		return true, message, updated
 	}
@@ -65,11 +67,11 @@ func (h chainedSessionHooks) PreToolUse(ctx context.Context, name string, input 
 	if updated != nil {
 		nextInput = updated
 	}
-	block, message, extraUpdated := h.extra.PreToolUse(ctx, name, nextInput)
-	if extraUpdated == nil {
-		extraUpdated = updated
+	block, message, mandatoryUpdated := h.mandatory.PreToolUse(ctx, name, nextInput)
+	if mandatoryUpdated == nil {
+		mandatoryUpdated = updated
 	}
-	return block, message, extraUpdated
+	return block, message, mandatoryUpdated
 }
 
 func (h chainedSessionHooks) PostToolUse(ctx context.Context, name string, input, result []byte, isErr bool) {
