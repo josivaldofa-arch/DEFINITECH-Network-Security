@@ -96,7 +96,7 @@ jobs:
           }
 
       - name: Test mandatory security hooks and approvals
-        run: go test -count=1 -timeout=10m ./guard ./agent
+        run: go test -count=1 -timeout=10m ./guard ./agent ./intercept ./server
 
       - name: Test Windows process isolation
         run: go test -count=1 -timeout=2m -v ./internal/toolguard
