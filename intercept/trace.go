@@ -86,14 +86,30 @@ func (t *Trace) Start(id, tool string, input []byte) {
 
 // WithCall claims the event before model review starts, so subsequent tools
 // cannot change this approval's context while the judge is running.
+type originalToolInputKey struct{}
+
+// WithOriginalToolInput preserves the model-emitted bytes when a pre-tool hook
+// normalizes arguments (for example, applying schema defaults) before approval.
+func WithOriginalToolInput(ctx context.Context, input []byte) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, originalToolInputKey{}, append([]byte(nil), input...))
+}
+
 func WithCall(ctx context.Context, tool string, input []byte) context.Context {
+	correlationInput := input
+	if original, ok := ctx.Value(originalToolInputKey{}).([]byte); ok {
+		correlationInput = original
+	}
 	t, _ := ctx.Value(traceKey{}).(*Trace)
 	a := db.InterceptAudit{Correlation: "unavailable", InputDigest: digestInput(input), CapturedAt: time.Now().UTC()}
 	if t != nil {
 		t.mu.Lock()
 		var candidates []*tracedCall
+		correlationDigest := digestInput(correlationInput)
 		for _, c := range t.calls {
-			if !c.claimed && c.key == tool+":"+a.InputDigest {
+			if !c.claimed && c.key == tool+":"+correlationDigest {
 				candidates = append(candidates, c)
 			}
 		}
@@ -111,6 +127,9 @@ func WithCall(ctx context.Context, tool string, input []byte) context.Context {
 		}
 		t.mu.Unlock()
 	}
+	// The approval/audit digest represents the effective arguments delivered to
+	// CoreTool.Call, while ToolUseID correlation remains tied to the model's input.
+	a.InputDigest = digestInput(input)
 	return context.WithValue(ctx, callKey{}, a)
 }
 
