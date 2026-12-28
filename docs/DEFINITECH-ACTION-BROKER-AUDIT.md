@@ -101,3 +101,52 @@ Um wrapper somente em CoreTool.Call não é suficiente como solução geral: o S
 ### Estado após o complemento
 
 A fronteira técnica de execução do SDK foi identificada. Ainda é necessário localizar e unificar todos os pontos de construção de agentcore.Options/sessões e conectar o broker ao contexto real de aprovação/auditoria. Nenhuma ação remediadora foi liberada por este complemento, e o código executável permanece sem alteração.
+
+
+## Implementação inicial do broker obrigatório — 2026-12-28
+
+A branch agora contém uma primeira implementação executável da fronteira obrigatória. Ela ainda não equivale à conclusão de toda a arquitetura de Action Broker descrita acima.
+
+### Cobertura das sessões
+
+- `agent.newAgentSession(ctx, opts)` sempre instala uma cadeia de hooks obrigatória.
+- Se o contexto não fornecer o hook de segurança, a sessão usa um hook fail-closed que bloqueia qualquer ferramenta.
+- Os hooks são vinculados aos fluxos de chat, main agent, planner, worker e decomposição de objetivos.
+- O contexto de tarefa/conversa é propagado para o mecanismo de aprovação, permitindo associar a solicitação à tarefa ou conversa correspondente.
+
+### Política de ferramentas aplicada
+
+- Ferramentas confinadas ao workspace, ferramentas de leitura do SDK e ferramentas de domínio enumeradas por `BuiltinToolSeeds` são tratadas como ferramentas internas da aplicação.
+- Toda chamada a `Bash`, ferramenta MCP (`mcp__*`) ou ferramenta desconhecida exige uma aprovação humana individual.
+- `shell_open` e `shell_send` são bloqueadas sem possibilidade de aprovação, mantendo o shell interativo fora do escopo da primeira versão.
+- Regras automáticas de allow, `ModeBypass`, configuração de ferramentas opcionais e decisões do juiz LLM não substituem a aprovação obrigatória.
+- O timeout da aprovação é fixado em 300 segundos e sempre resulta em negação. Falha do broker, cancelamento ou ausência de interceptor também bloqueiam a chamada.
+
+Essa política é intencionalmente conservadora: até existir classificação contextual confiável, todos os comandos Bash exigem aprovação, inclusive comandos que poderiam ser somente leitura. Ferramentas MCP e ferramentas não reconhecidas também exigem aprovação, mesmo quando possam ser somente leitura.
+
+### Vínculo e auditoria da aprovação
+
+Cada solicitação obrigatória cria um registro pendente individual e aguarda a decisão associada àquele registro. O fluxo de captura associa o nome da ferramenta e o hash da entrada bruta ao identificador de chamada do SDK (`ToolUseID`), além do contexto de tarefa/conversa. Não há cache de autorização nem regra persistente de allow criada pela aprovação.
+
+A integração utiliza o registro de auditoria e o mecanismo de aprovação já existentes em `intercept.HandleAsk`. O teste de integração adicionado verifica aprovação, recusa, execução ou bloqueio do efeito e a presença de `Correlation`, `ToolUseID` e `InputDigest`.
+
+### Testes adicionados e validação pendente
+
+- Testes unitários para bloqueio fail-closed de ferramentas externas/desconhecidas.
+- Testes para bloqueio incondicional do shell interativo.
+- Teste da política que força timeout deny, mesmo quando uma regra anterior especifica timeout allow.
+- Testes para o fallback fail-closed e propagação dos hooks de sessão.
+- Teste de integração do fluxo SDK sob `permission.ModeBypass`, com aprovação e recusa humanas.
+
+O workflow Windows foi ampliado para formatar os arquivos alterados e executar `go test ./guard ./agent`. A execução em `windows-2022` está pendente; portanto, não se declara ainda compilação ou testes aprovados.
+
+### Lacunas restantes antes de considerar o broker concluído
+
+1. Executar e corrigir a suíte Windows real.
+2. Adicionar testes explícitos de replay, alteração de parâmetros, expiração, cancelamento e indisponibilidade do banco/auditoria.
+3. Implementar classificação tipada por capacidade, alvo e contexto; a allowlist atual é uma contenção conservadora, não uma classificação completa de remediações.
+4. Implementar aprovação reforçada e políticas específicas para operações críticas (serviços, acesso remoto e reinicialização), além da confirmação individual já exigida.
+5. Validar que todas as ferramentas adicionadas dinamicamente pelo SDK e por integrações futuras permanecem cobertas pelo hook obrigatório.
+6. Validar a trilha de auditoria completa, incluindo resultado e verificação posterior.
+
+**Estado:** a primeira barreira obrigatória está implementada na branch de desenvolvimento; a validação Windows e as lacunas acima continuam abertas. A branch `main` não foi alterada.
