@@ -133,3 +133,18 @@ func TestTraceConcurrentDistinctCalls(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestTraceCorrelatesOriginalButAuditsEffectiveToolInput(t *testing.T) {
+	ctx, trace := WithTrace(context.Background(), "set task policy", nil)
+	original := []byte(`{}`)
+	effective := []byte(`{"type":"allow"}`)
+	trace.Start("call-defaulted", "set_constraints", original)
+	ctx = WithOriginalToolInput(ctx, original)
+	a := auditFor(WithCall(ctx, "set_constraints", effective), Decision{Action: "ask"}, effective, "pending")
+	if a.Correlation != "exact" || a.ToolUseID != "call-defaulted" {
+		t.Fatalf("normalized input lost original SDK correlation: %+v", a)
+	}
+	if a.InputDigest != digestInput(effective) {
+		t.Fatalf("audit digest %q does not bind effective arguments", a.InputDigest)
+	}
+}
