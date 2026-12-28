@@ -96,7 +96,11 @@ jobs:
           }
 
       - name: Test mandatory security hooks and approvals
-        run: go test -count=1 -timeout=10m ./guard ./agent ./intercept ./server
+        shell: pwsh
+        run: |
+          go test -count=1 -timeout=10m ./guard ./agent ./server
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -count=1 -timeout=10m ./intercept -run '^TestTrace'
 
       - name: Test Windows process isolation
         run: go test -count=1 -timeout=2m -v ./internal/toolguard
@@ -247,3 +251,23 @@ jobs:
             throw "ARTEX executable is empty"
           }
           Write-Host "Built $($file.FullName) ($($file.Length) bytes)"
+
+  intercept-linux:
+    name: Linux full intercept test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify Go toolchain
+        run: go version
+
+      - name: Test full intercept suite
+        run: go test -count=1 -timeout=10m ./intercept
