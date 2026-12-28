@@ -1290,13 +1290,20 @@ func unixNanoOrZero(t *time.Time) int64 {
 // trustedAgentToolNames returns the code-owned platform tools whose effects
 // are confined to ARTEX's own task/asset database. MCP, shell and unknown host
 // tools are intentionally excluded and therefore require human approval.
+var (
+	trustedAgentToolsOnce sync.Once
+	trustedAgentTools     []string
+)
+
 func trustedAgentToolNames() []string {
-	seeds := agent.BuiltinToolSeeds()
-	names := make([]string, 0, len(seeds))
-	for _, seed := range seeds {
-		names = append(names, seed.Key)
-	}
-	return names
+	trustedAgentToolsOnce.Do(func() {
+		seeds := agent.BuiltinToolSeeds()
+		trustedAgentTools = make([]string, 0, len(seeds))
+		for _, seed := range seeds {
+			trustedAgentTools = append(trustedAgentTools, seed.Key)
+		}
+	})
+	return append([]string(nil), trustedAgentTools...)
 }
 
 func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Interceptor) *Task {
