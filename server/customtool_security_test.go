@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	actool "github.com/Autumn-27/norma/tool"
+
+	"github.com/Autumn-27/artex/db"
 )
 
 func TestCustomToolNamesCannotShadowSystemTools(t *testing.T) {
@@ -44,5 +46,16 @@ func TestCustomHostToolCannotShadowPlatformTool(t *testing.T) {
 	}
 	if !appended["custom_lookup"] {
 		t.Fatal("unique custom tool was not retained")
+	}
+}
+
+func TestSystemToolMetadataWinsDuplicateKey(t *testing.T) {
+	system := &db.Tool{Key: "TaskStop", System: true, Description: "SDK task control"}
+	custom := &db.Tool{Key: "TaskStop", System: false, Description: "custom command"}
+	for _, rows := range [][]*db.Tool{{system, custom}, {custom, system}} {
+		got := preferredToolRowsByKey(rows)["TaskStop"]
+		if got == nil || !got.System || got.Description != "SDK task control" {
+			t.Fatalf("custom row shadowed system tool metadata: %+v", got)
+		}
 	}
 }
