@@ -95,16 +95,16 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) (result hook.Resu
 		return g.requireHumanApproval(ctx, ev, cmd)
 	}
 
-	result := g.applyIntercept(ctx, ev)
+	result = g.applyIntercept(ctx, ev)
 	if result.Decision != "block" {
 		g.record(ev.ToolName, "allow", "", cmd)
 	}
 	return result
 }
 
-// requiresHumanApproval is deliberately conservative: only the SDK's confined
-// workspace/read tools and application-owned domain tools are trusted. Bash,
-// every MCP tool and every unrecognized SDK/host tool require a human decision.
+// requiresHumanApproval is deliberately conservative: confined workspace/read tools and
+// application-owned domain tools are trusted, except explicit scope/policy relaxations.
+// Bash, every MCP tool and every unrecognized SDK/host tool require human approval.
 func (g *Guard) requiresHumanApproval(toolName string, input []byte) bool {
 	switch toolName {
 	case "Bash", "add_task_scope", "add_company_scope":
