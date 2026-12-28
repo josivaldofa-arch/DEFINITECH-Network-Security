@@ -87,13 +87,16 @@ jobs:
       - name: Format and check Go sources
         shell: pwsh
         run: |
-          $goFiles = @("config/config.go", "server/update.go", "server/mcpstdio.go") + @(Get-ChildItem cmd/artex,cmd/launcher,internal/toolguard -Filter *.go -File -Recurse | ForEach-Object { $_.FullName })
+          $goFiles = @("config/config.go", "server/update.go", "server/mcpstdio.go", "agent/webfetch.go", "agent/session_hooks.go", "agent/session_hooks_test.go", "agent/capture.go", "agent/capture_approval_test.go", "agent/chat.go", "agent/mainagent.go", "agent/planner.go", "agent/goals.go", "agent/worker.go", "guard/guard.go", "guard/guard_test.go", "server/manager.go", "server/intercept.go", "server/task_llm.go", "server/goals.go") + @(Get-ChildItem cmd/artex,cmd/launcher,internal/toolguard -Filter *.go -File -Recurse | ForEach-Object { $_.FullName })
           foreach ($file in $goFiles) { gofmt -w $file }
           $files = @($goFiles | ForEach-Object { gofmt -l $_ } | Where-Object { $_ })
           if ($files.Count -gt 0) {
             $files | Write-Error
             exit 1
           }
+
+      - name: Test mandatory security hooks and approvals
+        run: go test -count=1 -timeout=10m ./guard ./agent
 
       - name: Test Windows process isolation
         run: go test -count=1 -timeout=2m -v ./internal/toolguard
