@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sync"
 	"time"
+	"strings"
 
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/hook"
@@ -33,18 +34,34 @@ type Guard struct {
 	audit       []AuditEntry
 	attrib      map[string]int // failure attribution counts (Observer / G5)
 	reg         *hook.Registry
-	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
+	interceptor *intercept.Interceptor
+	trustedTools map[string]struct{}
 }
 
 // New creates a Guard without user-configured intercept rules (used for pentest
 // tasks where the Interceptor is not yet available).
-func New() *Guard { return newGuard(nil) }
+func New() *Guard { return newGuard(nil, nil) }
 
 // NewWithInterceptor creates a Guard with user-configured intercept rules.
-func NewWithInterceptor(ic *intercept.Interceptor) *Guard { return newGuard(ic) }
+func NewWithInterceptor(ic *intercept.Interceptor) *Guard { return newGuard(ic, nil) }
 
-func newGuard(ic *intercept.Interceptor) *Guard {
-	g := &Guard{attrib: map[string]int{}, interceptor: ic}
+// NewWithInterceptorAndTrustedTools marks application-owned domain tools as
+// trusted. Unknown, MCP and shell tools still require a fresh human approval.
+func NewWithInterceptorAndTrustedTools(ic *intercept.Interceptor, trustedTools ...string) *Guard {
+	return newGuard(ic, trustedTools)
+}
+
+func newGuard(ic *intercept.Interceptor, trustedTools []string) *Guard {
+	trusted := map[string]struct{}{}
+	for _, name := range []string{"Read", "Write", "Edit", "MultiEdit", "LS", "Glob", "Grep", "WebFetch", "web_search", "WebSearch", "TodoWrite", "TodoRead", "Skill"} {
+		trusted[name] = struct{}{}
+	}
+	for _, name := range trustedTools {
+		if name != "" {
+			trusted[name] = struct{}{}
+		}
+	}
+	g := &Guard{attrib: map[string]int{}, interceptor: ic, trustedTools: trusted}
 	g.reg = hook.NewRegistry().
 		On(hook.PreToolUse, g.preToolUse).
 		On(hook.PostToolUse, g.postToolUse)
@@ -55,27 +72,80 @@ func newGuard(ic *intercept.Interceptor) *Guard {
 func (g *Guard) Hooks() *hook.Registry { return g.reg }
 
 func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
-	// Extract the shell-command surface for the audit log: Bash + the interactive-shell
-	// tools (shell_open's command, shell_send's text). Destructive/exfil gating is no
-	// longer hard-coded here — it now lives in the DB intercept rules, evaluated by
-	// applyIntercept below. Other tools record an empty command.
 	var cmd string
 	switch ev.ToolName {
 	case "Bash", "shell_open":
-		var in struct {
-			Command string `json:"command"`
-		}
+		var in struct { Command string `json:"command"` }
 		_ = json.Unmarshal(ev.Input, &in)
 		cmd = in.Command
 	case "shell_send":
-		var in struct {
-			Text string `json:"text"`
-		}
+		var in struct { Text string `json:"text"` }
 		_ = json.Unmarshal(ev.Input, &in)
 		cmd = in.Text
 	}
-	g.record(ev.ToolName, "allow", "", cmd)
-	return g.applyIntercept(ctx, ev)
+
+	// Interactive shell sessions are outside the approved first-version scope.
+	if ev.ToolName == "shell_open" || ev.ToolName == "shell_send" {
+		return g.block(ev.ToolName, systemBlockMessage("shell interativo está desabilitado pela política de segurança"), cmd)
+	}
+	if g.requiresHumanApproval(ev.ToolName) {
+		return g.requireHumanApproval(ctx, ev, cmd)
+	}
+
+	result := g.applyIntercept(ctx, ev)
+	if result.Decision != "block" {
+		g.record(ev.ToolName, "allow", "", cmd)
+	}
+	return result
+}
+
+// requiresHumanApproval is deliberately conservative: only the SDK's confined
+// workspace/read tools and application-owned domain tools are trusted. Bash,
+// every MCP tool and every unrecognized SDK/host tool require a human decision.
+func (g *Guard) requiresHumanApproval(toolName string) bool {
+	if toolName == "Bash" || strings.HasPrefix(toolName, "mcp__") {
+		return true
+	}
+	_, trusted := g.trustedTools[toolName]
+	return !trusted
+}
+
+func mandatoryApprovalDecision(dec intercept.Decision) intercept.Decision {
+	if dec.Message == "" || dec.Action == "allow" {
+		dec.Message = "Esta ferramenta pode produzir efeitos externos; é necessária aprovação humana para esta chamada exata."
+	}
+	dec.Action = "ask"
+	dec.TimeoutEnabled = true
+	dec.TimeoutSeconds = 300
+	dec.TimeoutAction = "deny"
+	return dec
+}
+
+// requireHumanApproval cannot be bypassed by ModeBypass, disabled optional rules,
+// an automatic allow rule, or an LLM judge. The pending record stores the exact
+// tool input digest and this invocation waits on its own one-shot decision.
+func (g *Guard) requireHumanApproval(ctx context.Context, ev hook.Event, cmd string) hook.Result {
+	if g.interceptor == nil {
+		return g.block(ev.ToolName, systemBlockMessage("broker de aprovação indisponível; execução negada por segurança"), cmd)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return g.block(ev.ToolName, systemBlockMessage("execução cancelada antes da aprovação"), cmd)
+	}
+	ctx = intercept.WithCall(ctx, ev.ToolName, ev.Input)
+	dec, matched := g.interceptor.Match(ev.ToolName, ev.Input)
+	if matched && dec.Action == "deny" {
+		g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "denied")
+		return g.block(ev.ToolName, systemBlockMessage(dec.Message), cmd)
+	}
+	dec = mandatoryApprovalDecision(dec)
+	if !g.interceptor.HandleAsk(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input) {
+		return g.block(ev.ToolName, systemBlockMessage("aprovação humana não concedida; recusa, cancelamento, timeout ou falha do broker"), cmd)
+	}
+	g.record(ev.ToolName, "allow", "aprovado pelo usuário para esta chamada", cmd)
+	return hook.Result{}
 }
 
 // applyIntercept evaluates user-configured intercept rules against the tool call.
