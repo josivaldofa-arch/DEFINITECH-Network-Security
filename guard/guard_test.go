@@ -50,7 +50,7 @@ func TestMandatoryApprovalCannotInheritAutomaticAllowOrTimeoutAllow(t *testing.T
 }
 
 func TestScopeExpansionAndConstraintRelaxationRequireApproval(t *testing.T) {
-	g := NewWithInterceptorAndTrustedTools(nil, "add_task_scope", "add_company_scope", "set_constraints")
+	g := NewWithInterceptorAndTrustedTools(nil, "add_task_scope", "add_company_scope", "set_constraints", "insert_assets")
 	for _, name := range []string{"add_task_scope", "add_company_scope"} {
 		block, _, _ := g.Hooks().PreToolUse(context.Background(), name, []byte(`{}`))
 		if !block {
@@ -76,5 +76,18 @@ func TestScopeExpansionAndConstraintRelaxationRequireApproval(t *testing.T) {
 		if block {
 			t.Errorf("restrictive constraint unexpectedly required approval: %s", input)
 		}
+	}
+	for _, input := range []string{
+		`{"assets":[{"type":"root_domain","domain":"outside.example"}]}`,
+		`not-json`,
+	} {
+		block, _, _ := g.Hooks().PreToolUse(context.Background(), "insert_assets", []byte(input))
+		if !block {
+			t.Errorf("broad or malformed asset scope change was not blocked: %s", input)
+		}
+	}
+	block, _, _ := g.Hooks().PreToolUse(context.Background(), "insert_assets", []byte(`{"assets":[{"type":"subdomain","domain":"host.in-scope.example"}]}`))
+	if block {
+		t.Fatal("exact-host discovery should remain autonomous")
 	}
 }
