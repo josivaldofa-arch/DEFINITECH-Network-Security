@@ -40,3 +40,49 @@ func (unconfiguredSessionHooks) PostToolUse(context.Context, string, []byte, []b
 func (unconfiguredSessionHooks) Stop(context.Context, []llm.Message) (bool, []string, string) {
 	return false, nil, ""
 }
+
+type chainedSessionHooks struct {
+	mandatory harness.HookRunner
+	extra     harness.HookRunner
+}
+
+func chainSessionHooks(mandatory, extra harness.HookRunner) harness.HookRunner {
+	if mandatory == nil {
+		mandatory = unconfiguredSessionHooks{}
+	}
+	if extra == nil {
+		return mandatory
+	}
+	return chainedSessionHooks{mandatory: mandatory, extra: extra}
+}
+
+func (h chainedSessionHooks) PreToolUse(ctx context.Context, name string, input []byte) (bool, string, []byte) {
+	block, message, updated := h.mandatory.PreToolUse(ctx, name, input)
+	if block {
+		return true, message, updated
+	}
+	nextInput := input
+	if updated != nil {
+		nextInput = updated
+	}
+	block, message, extraUpdated := h.extra.PreToolUse(ctx, name, nextInput)
+	if extraUpdated == nil {
+		extraUpdated = updated
+	}
+	return block, message, extraUpdated
+}
+
+func (h chainedSessionHooks) PostToolUse(ctx context.Context, name string, input, result []byte, isErr bool) {
+	h.mandatory.PostToolUse(ctx, name, input, result, isErr)
+	h.extra.PostToolUse(ctx, name, input, result, isErr)
+}
+
+func (h chainedSessionHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []string, string) {
+	prevent, blocking, message := h.mandatory.Stop(ctx, messages)
+	extraPrevent, extraBlocking, extraMessage := h.extra.Stop(ctx, messages)
+	blocking = append(blocking, extraBlocking...)
+	if message == "" {
+		message = extraMessage
+	}
+	return prevent || extraPrevent, blocking, message
+}
