@@ -1,10 +1,8 @@
-// Package guard implements the safety boundary layer (docs §11): an audit log,
-// user-configured intercept-rule evaluation, and Observer/G5 failure attribution.
-// Every tool call passes through the PreToolUse hook before executing.
-// (The RoE authorization-scope mechanism was removed; a replacement may be added
-// later.) Destructive/exfil gating is no longer hard-coded here — it lives in the
-// DB intercept rules (seeded as ordinary [内置] rules, so users can disable or
-// delete them), evaluated via applyIntercept.
+// Package guard implements the mandatory pre-execution safety boundary,
+// user-configured intercept rules, audit logging, and Observer/G5 attribution.
+// Unknown, MCP and shell tools are gated independently of optional DB rules;
+// application-owned domain tools and confined workspace tools use the trusted list.
+// Every tool call passes through PreToolUse before CoreTool.Call.
 package guard
 
 import (
@@ -38,8 +36,8 @@ type Guard struct {
 	trustedTools map[string]struct{}
 }
 
-// New creates a Guard without user-configured intercept rules (used for pentest
-// tasks where the Interceptor is not yet available).
+// New creates a Guard without optional intercept rules. External and unknown tools
+// remain blocked because no approval broker is available.
 func New() *Guard { return newGuard(nil, nil) }
 
 // NewWithInterceptor creates a Guard with user-configured intercept rules.
