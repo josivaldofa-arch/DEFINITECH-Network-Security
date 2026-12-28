@@ -38,8 +38,7 @@ Section "Instalar / reparar"
   FileClose $R9
   SetOutPath "$PLUGINSDIR"
   File "install-postgresql.ps1"
-  nsExec::ExecToLog /TIMEOUT=900000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-postgresql.ps1" -ProgramDataRoot "$DataRoot\DEFINITECH\Network Security" -SkillDir "$INSTDIR\skills"'
-  Pop $0
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-postgresql.ps1" -ProgramDataRoot "$DataRoot\DEFINITECH\Network Security" -SkillDir "$INSTDIR\skills"' $0
   FileOpen $R9 "$DataRoot\DEFINITECH\Network Security\nsis-installer.log" a
   FileWrite $R9 "PostgreSQL bootstrap returned: $0.$\r$\n"
   FileClose $R9
