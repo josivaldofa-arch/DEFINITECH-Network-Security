@@ -112,6 +112,10 @@ func mandatoryApprovalDecision(dec intercept.Decision) intercept.Decision {
 	if dec.Message == "" || dec.Action == "allow" {
 		dec.Message = "Esta ferramenta pode produzir efeitos externos; é necessária aprovação humana para esta chamada exata."
 	}
+	if dec.Action == "allow" {
+		// Do not attribute a human approval to an automatic allow rule.
+		dec.RuleID = 0
+	}
 	dec.Action = "ask"
 	dec.TimeoutEnabled = true
 	dec.TimeoutSeconds = 300
