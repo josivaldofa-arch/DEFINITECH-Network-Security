@@ -16,8 +16,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/internal/httpidentity"
 	"github.com/Autumn-27/artex/internal/netguard"
@@ -257,6 +259,35 @@ func timeoutOr(ms, def int) time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
+
+var (
+	reservedCustomToolNamesOnce sync.Once
+	reservedCustomToolNames     map[string]struct{}
+)
+
+func isReservedCustomToolKey(key string) bool {
+	if strings.HasPrefix(key, "mcp__") {
+		return true
+	}
+	reservedCustomToolNamesOnce.Do(func() {
+		reservedCustomToolNames = map[string]struct{}{
+			"WebFetch": {}, "web_search": {}, "WebSearch": {}, "Skill": {},
+			"AskUserQuestion": {}, "TaskOutput": {}, "TaskStop": {}, "TaskList": {},
+			"Monitor": {}, "SearchExtraTools": {}, "ExecuteExtraTool": {},
+			"TodoWrite": {}, "TodoRead": {}, "EnterPlanMode": {}, "ExitPlanMode": {},
+			"Plan": {}, "shell_open": {}, "shell_send": {}, "shell_close": {},
+		}
+		for _, tool := range actool.DefaultTools() {
+			reservedCustomToolNames[tool.Name()] = struct{}{}
+		}
+		for _, seed := range agent.BuiltinToolSeeds() {
+			reservedCustomToolNames[seed.Key] = struct{}{}
+		}
+	})
+	_, reserved := reservedCustomToolNames[key]
+	return reserved
+}
+
 // ---------- 通用工具构造 ----------
 
 // customTools builds CoreTools for every user-defined (system=false) tool row.
@@ -269,6 +300,10 @@ func (s *Server) customTools() ([]actool.CoreTool, error) {
 	}
 	out := make([]actool.CoreTool, 0, len(rows))
 	for _, t := range rows {
+		if isReservedCustomToolKey(t.Key) {
+			log.Printf("[custom-tools] reserved tool key %q ignored to prevent system tool shadowing", t.Key)
+			continue
+		}
 		if t.Kind == "shell" {
 			continue // shell hints are handled by ToolResolve → Bash description
 		}
