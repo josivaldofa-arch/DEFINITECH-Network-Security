@@ -76,3 +76,21 @@ func TestAuxiliaryHookCannotReplaceMissingMandatoryHook(t *testing.T) {
 		t.Fatalf("auxiliary hook bypassed missing mandatory broker: block=%v message=%q", block, message)
 	}
 }
+
+type panicSessionHook struct{}
+
+func (panicSessionHook) PreToolUse(context.Context, string, []byte) (bool, string, []byte) {
+	panic("simulated hook failure")
+}
+func (panicSessionHook) PostToolUse(context.Context, string, []byte, []byte, bool) {}
+func (panicSessionHook) Stop(context.Context, []llm.Message) (bool, []string, string) {
+	return false, nil, ""
+}
+
+func TestSessionHookPanicFailsClosed(t *testing.T) {
+	chain := chainSessionHooks(panicSessionHook{}, sessionHookProbe{})
+	block, message, _ := chain.PreToolUse(context.Background(), "Bash", []byte(`{"command":"whoami"}`))
+	if !block || message == "" {
+		t.Fatalf("hook panic did not fail closed: block=%v message=%q", block, message)
+	}
+}
