@@ -267,7 +267,7 @@ var (
 
 func isReservedCustomToolKey(key string) bool {
 	key = strings.ToLower(strings.TrimSpace(key))
-	if strings.HasPrefix(key, "mcp__") {
+	if strings.HasPrefix(key, "mcp__") || strings.HasPrefix(key, "shell_") {
 		return true
 	}
 	reservedCustomToolNamesOnce.Do(func() {
