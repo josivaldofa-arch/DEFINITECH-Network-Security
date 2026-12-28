@@ -227,7 +227,7 @@ func TestCaptureMandatoryToolApprovalLifecycle(t *testing.T) {
 				detail.Audit.Correlation != "exact" ||
 				detail.Audit.ToolUseID != "external-call" ||
 				detail.Audit.InputDigest == "" {
-				t.Fatalf("approval was not bound to the exact tool call: row=%+v audit=%+v", detail.InterceptApprovalRow, detail.Audit)
+				t.Fatalf("approval was not bound to the exact tool call: row=%+v audit=%+v", detail.Status, detail.Audit)
 			}
 			wantExecutions := 0
 			if tc.approve {
