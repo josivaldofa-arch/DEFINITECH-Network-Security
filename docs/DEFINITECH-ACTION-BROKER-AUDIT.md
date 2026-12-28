@@ -132,7 +132,7 @@ Essa política é intencionalmente conservadora: até existir classificação co
 
 Cada solicitação obrigatória cria um registro pendente individual e aguarda a decisão associada àquele registro. O fluxo de captura associa o nome da ferramenta e o hash da entrada bruta ao identificador de chamada do SDK (`ToolUseID`), além do contexto de tarefa/conversa. Não há cache de autorização nem regra persistente de allow criada pela aprovação.
 
-A integração utiliza o registro de auditoria e o mecanismo de aprovação já existentes em `intercept.HandleAsk`. Hooks auxiliares podem transformar argumentos antes da verificação; o pipeline aplica os defaults escalares do schema antes do broker obrigatório, que roda por último e avalia os argumentos efetivos que serão entregues a `CoreTool.Call`. O contexto preserva a entrada original do SDK para correlacionar `ToolUseID`, enquanto `InputDigest` usa o JSON canônico dos argumentos efetivos. Panics em hooks também bloqueiam a chamada. O teste de integração verifica aprovação, recusa, execução ou bloqueio do efeito e a presença de `Correlation`, `ToolUseID` e `InputDigest`.
+A integração utiliza o registro de auditoria e o mecanismo de aprovação já existentes em `intercept.HandleAsk`. Hooks auxiliares podem transformar argumentos antes da verificação; o pipeline aplica os defaults escalares do schema antes do broker obrigatório, que roda por último e avalia os argumentos efetivos que serão entregues a `CoreTool.Call`. O contexto preserva a entrada original do SDK para correlacionar `ToolUseID`, enquanto `InputDigest` usa o JSON canônico dos argumentos efetivos. Como o SDK executa ferramentas adiadas internamente por `ExecuteExtraTool` sem um segundo hook, o pipeline também normaliza os `params` aninhados com o schema da ferramenta real antes da aprovação; `ExecuteExtraTool` permanece sempre sujeito à aprovação humana. Panics em hooks também bloqueiam a chamada. O teste de integração verifica aprovação, recusa, execução ou bloqueio do efeito e a presença de `Correlation`, `ToolUseID` e `InputDigest`.
 
 ### Testes adicionados e validação pendente
 
@@ -140,7 +140,8 @@ A integração utiliza o registro de auditoria e o mecanismo de aprovação já 
 - Testes para bloqueio incondicional do shell interativo.
 - Teste da política que força timeout deny, mesmo quando uma regra anterior especifica timeout allow.
 - Testes para o fallback fail-closed, composição de hooks e bloqueio em caso de panic.
-- Testes para expansão de escopo, inserção de domínio raiz e relaxamento de restrições `allow`.
+- Testes para defaults de schema antes da aprovação, correlação do input original com o digest efetivo e parâmetros de ferramentas adiadas.
+- Testes para nomes de ferramentas duplicados/reservados, expansão de escopo, inserção de domínio raiz e relaxamento de restrições `allow`.
 - Teste de integração do fluxo SDK sob `permission.ModeBypass`, com aprovação e recusa humanas.
 
 O workflow Windows foi ampliado para formatar os arquivos alterados e executar `go test ./guard ./agent`. A execução em `windows-2022` está pendente; portanto, não se declara ainda compilação ou testes aprovados.
