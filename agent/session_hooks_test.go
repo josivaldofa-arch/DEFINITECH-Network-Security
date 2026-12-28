@@ -121,3 +121,24 @@ func TestToolSchemaDefaultsAreApprovedBeforeExecution(t *testing.T) {
 		t.Fatalf("mandatory broker saw %q and returned %q; want normalized input %q", mandatory.input, updated, want)
 	}
 }
+
+func TestSchemaDefaultCannotBypassConstraintApproval(t *testing.T) {
+	tool := actool.Build(actool.Spec{
+		Name: "set_constraints",
+		Schema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"type": map[string]any{"type": "string", "default": "allow"},
+			},
+		},
+		Run: func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) {
+			return actool.Result{}, nil
+		},
+	})
+	g := guard.NewWithInterceptorAndTrustedTools(nil, "set_constraints")
+	hooks := chainSessionHooksWithTools(g.Hooks(), nil, []actool.CoreTool{tool})
+	block, _, updated := hooks.PreToolUse(context.Background(), "set_constraints", []byte(`{}`))
+	if !block || string(updated) != `{"type":"allow"}` {
+		t.Fatalf("schema default bypassed mandatory approval: block=%v updated=%s", block, updated)
+	}
+}
