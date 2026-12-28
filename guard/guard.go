@@ -115,6 +115,10 @@ func (g *Guard) requiresHumanApproval(toolName string, input []byte) bool {
 		// Adding an allow constraint can relax the task's operation boundary.
 		// Deny-only constraints are restrictive and remain autonomous.
 		return containsAllowConstraint(input)
+	case "insert_assets":
+		// A root_domain insert auto-adds the entire root domain to task scope.
+		// Exact-host discoveries remain autonomous; broad root additions do not.
+		return containsRootDomainAsset(input)
 	}
 	if strings.HasPrefix(toolName, "mcp__") {
 		return true
@@ -142,6 +146,24 @@ func containsAllowConstraint(input []byte) bool {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(args.Type), "allow")
+}
+
+
+func containsRootDomainAsset(input []byte) bool {
+	var args struct {
+		Assets []struct {
+			Type string `json:"type"`
+		} `json:"assets"`
+	}
+	if err := json.Unmarshal(input, &args); err != nil {
+		return true
+	}
+	for _, asset := range args.Assets {
+		if strings.EqualFold(strings.TrimSpace(asset.Type), "root_domain") {
+			return true
+		}
+	}
+	return false
 }
 
 func mandatoryApprovalDecision(dec intercept.Decision) intercept.Decision {
