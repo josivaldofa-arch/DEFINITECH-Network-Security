@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/harness"
@@ -96,15 +97,46 @@ func (h chainedSessionHooks) PreToolUse(ctx context.Context, name string, input 
 	// ToolResolve/DecorateTool injects schema defaults inside CoreTool.Call.
 	// Apply the same defaults here, before approval, so the broker hashes and
 	// approves the exact arguments that the decorated handler will receive.
-	if schema, ok := h.schemas[name]; ok {
-		nextInput = injectDefaults(nextInput, schema)
-	}
+	nextInput = normalizeSessionToolInput(name, nextInput, h.schemas)
 	block, message, mandatoryUpdated := h.mandatory.PreToolUse(ctx, name, nextInput)
 	if mandatoryUpdated != nil {
 		return block, message, mandatoryUpdated
 	}
 	return block, message, nextInput
 }
+
+func normalizeSessionToolInput(name string, input []byte, schemas map[string]map[string]any) []byte {
+	if schema, ok := schemas[name]; ok {
+		return injectDefaults(input, schema)
+	}
+	// The SDK's ExecuteExtraTool calls a deferred CoreTool internally, without
+	// invoking the harness hook a second time. Normalize its nested params here
+	// so the approval covers the deferred tool's effective arguments as well.
+	if name != "ExecuteExtraTool" {
+		return input
+	}
+	var args struct {
+		ToolName string          `json:"tool_name"`
+		Params   json.RawMessage `json:"params"`
+	}
+	if err := json.Unmarshal(input, &args); err != nil {
+		return input
+	}
+	schema, ok := schemas[args.ToolName]
+	if !ok {
+		return input
+	}
+	if len(args.Params) == 0 {
+		args.Params = json.RawMessage("{}")
+	}
+	args.Params = injectDefaults(args.Params, schema)
+	out, err := json.Marshal(args)
+	if err != nil {
+		return input
+	}
+	return out
+}
+
 func (h chainedSessionHooks) PostToolUse(ctx context.Context, name string, input, result []byte, isErr bool) {
 	h.mandatory.PostToolUse(ctx, name, input, result, isErr)
 	if h.extra != nil {
