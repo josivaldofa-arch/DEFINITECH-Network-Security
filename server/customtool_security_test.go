@@ -12,7 +12,7 @@ import (
 
 func TestCustomToolNamesCannotShadowSystemTools(t *testing.T) {
 	for _, name := range []string{
-		"Bash", "Read", "Write", "TaskStop", "AskUserQuestion", "taskstop", "read",
+		"Bash", "Read", "Write", "TaskStop", "AskUserQuestion", "taskstop", "read", "shell_read", "shell_list",
 		"Skill", "add_task_scope", "add_company_scope", "mcp__server__tool",
 	} {
 		if !isReservedCustomToolKey(name) {
