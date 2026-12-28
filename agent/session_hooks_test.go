@@ -8,6 +8,8 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
+
+	"github.com/Autumn-27/artex/guard"
 )
 
 type sessionHookProbe struct{}
