@@ -73,3 +73,31 @@ Os testes Windows ainda precisam ser executados em runner Windows real; leitura 
 ## Limites desta auditoria
 
 Esta auditoria foi feita por inspeção estática dos arquivos da branch. Não declara que o pacote já esteja pronto para produção, que os testes Windows tenham passado ou que o Action Broker já esteja implementado.
+
+
+## Complemento técnico — ponto comum de execução no SDK
+
+A inspeção do SDK github.com/Autumn-27/norma v0.4.3 confirmou o fluxo em harness/tools.go, função execOne:
+
+1. valida o schema;
+2. executa permission.Evaluate (onde ModeBypass pode autorizar a chamada);
+3. executa o hook PreToolUse, se Options.Hooks estiver configurado;
+4. chama CoreTool.Call;
+5. executa PostToolUse, se configurado.
+
+Isso define uma fronteira mais segura para o broker: um hook obrigatório de pré-execução, instalado em todas as sessões, pode bloquear a chamada depois da avaliação permissiva do SDK e antes de CoreTool.Call. A camada não deve depender de IsToolEnabled, regras configuráveis ou do resultado de permission.Evaluate.
+
+Um wrapper somente em CoreTool.Call não é suficiente como solução geral: o SDK também injeta ferramentas próprias na criação da sessão (por exemplo, WebFetch, web_search, Todo e ferramentas de tarefas em segundo plano). Essas ferramentas não necessariamente passam pelo conjunto recebido em AugmentTools. O hook do SDK alcança tanto ferramentas fornecidas pelo host quanto ferramentas adicionadas pelo próprio SDK.
+
+### Requisitos de integração derivados
+
+- O hook do broker deve ser obrigatório e fail-closed; ausência de configuração ou erro interno não pode equivaler a autorização.
+- O hook deve executar a política de segurança antes de qualquer chamada de ferramenta e registrar a decisão; o hook opcional atual do Guard não deve ser tratado como broker.
+- A aprovação humana deve ser criada pelo mecanismo de aprovação do host, mas com parâmetros fixos de segurança: timeout sempre resulta em negação, sem permitir a configuração de timeout como autorização.
+- A aprovação precisa ser vinculada ao hash canônico da chamada (nome da ferramenta, argumentos completos, alvo e contexto da tarefa/sessão). A chamada efetivamente executada deve corresponder exatamente ao que foi aprovado.
+- O SDK também precisa ser considerado em sessões de chat, planner, worker, main agent, ferramentas de decomposição de objetivos e fluxos de captura/settlement. Não basta instalar o hook somente no chat.
+- A classificação não pode depender apenas de IsReadOnly nem de expressões regulares de comandos: ferramentas de domínio podem alterar dados internos sem constituir remediação de host; operações MCP e comandos de shell exigem classificação contextual.
+
+### Estado após o complemento
+
+A fronteira técnica de execução do SDK foi identificada. Ainda é necessário localizar e unificar todos os pontos de construção de agentcore.Options/sessões e conectar o broker ao contexto real de aprovação/auditoria. Nenhuma ação remediadora foi liberada por este complemento, e o código executável permanece sem alteração.
