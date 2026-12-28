@@ -41,10 +41,10 @@ func TestTrustedWorkspaceAndDomainToolsDoNotRequireMandatoryApproval(t *testing.
 
 func TestMandatoryApprovalCannotInheritAutomaticAllowOrTimeoutAllow(t *testing.T) {
 	got := mandatoryApprovalDecision(intercept.Decision{
-		Action: "allow", Message: "allow rule", TimeoutEnabled: false,
+		Action: "allow", RuleID: 42, Message: "allow rule", TimeoutEnabled: false,
 		TimeoutSeconds: 1, TimeoutAction: "allow",
 	})
-	if got.Action != "ask" || !got.TimeoutEnabled || got.TimeoutSeconds != 300 || got.TimeoutAction != "deny" {
+	if got.Action != "ask" || got.RuleID != 0 || !got.TimeoutEnabled || got.TimeoutSeconds != 300 || got.TimeoutAction != "deny" {
 		t.Fatalf("mandatory approval inherited an automatic allow or unsafe timeout: %+v", got)
 	}
 }
