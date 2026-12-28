@@ -69,7 +69,12 @@ func newGuard(ic *intercept.Interceptor, trustedTools []string) *Guard {
 // Hooks returns the hook registry to attach to an agent session.
 func (g *Guard) Hooks() *hook.Registry { return g.reg }
 
-func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
+func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) (result hook.Result) {
+	defer func() {
+		if recover() != nil {
+			result = g.block(ev.ToolName, systemBlockMessage("falha interna do broker; execução negada por segurança"), "")
+		}
+	}()
 	var cmd string
 	switch ev.ToolName {
 	case "Bash", "shell_open":
