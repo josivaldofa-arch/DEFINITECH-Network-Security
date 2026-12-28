@@ -13,10 +13,22 @@ $AppDatabase = 'definitech_ns'
 $BootstrapFile = Join-Path $ProgramDataRoot 'postgres-bootstrap.json'
 $ConfigFile = Join-Path $ProgramDataRoot 'config.json'
 $ProgressLog = Join-Path $ProgramDataRoot 'postgres-install.log'
+$DiagnosticLog = Join-Path $env:TEMP 'DEFINITECH-PostgreSQL\bootstrap.log'
 
 function Write-ProgressLog([string]$Message) {
     $line = "$(Get-Date -Format o) $Message"
-    Add-Content -LiteralPath $ProgressLog -Value $line -Encoding UTF8
+    try {
+        Add-Content -LiteralPath $ProgressLog -Value $line -Encoding UTF8
+    } catch {
+        [Console]::Error.WriteLine("ProgramData log write failed: $($_.Exception.Message)")
+    }
+    try {
+        $diagnosticDirectory = Split-Path -Parent $DiagnosticLog
+        New-Item -ItemType Directory -Force -Path $diagnosticDirectory | Out-Null
+        Add-Content -LiteralPath $DiagnosticLog -Value $line -Encoding UTF8
+    } catch {
+        [Console]::Error.WriteLine("Diagnostic log write failed: $($_.Exception.Message)")
+    }
     Write-Output $line
 }
 

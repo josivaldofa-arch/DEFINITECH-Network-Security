@@ -11,6 +11,18 @@ import (
 	"github.com/Autumn-27/artex/intercept"
 )
 
+// ToolSecurityMetadataProvider exposes the immutable execution definition of a
+// host-managed tool so the broker can show and hash it before human approval.
+type ToolSecurityMetadataProvider interface {
+	ToolSecurityMetadata() (digest, summary string, complete, applies bool)
+}
+
+type sessionToolSecurityMetadata struct {
+	digest   string
+	summary  string
+	complete bool
+}
+
 type sessionHooksContextKey struct{}
 
 // WithSessionHooks attaches the task or conversation's mandatory security hooks
@@ -49,6 +61,7 @@ type chainedSessionHooks struct {
 	mandatory harness.HookRunner
 	extra     harness.HookRunner
 	schemas   map[string]map[string]any
+	security  map[string]sessionToolSecurityMetadata
 }
 
 func chainSessionHooks(mandatory, extra harness.HookRunner) harness.HookRunner {
@@ -63,6 +76,15 @@ func chainSessionHooksWithTools(mandatory, extra harness.HookRunner, tools []act
 	for _, tool := range tools {
 		if tool == nil {
 			continue
+		}
+		if provider, ok := tool.(ToolSecurityMetadataProvider); ok {
+			digest, summary, complete, applies := provider.ToolSecurityMetadata()
+			if applies {
+				if h.security == nil {
+					h.security = make(map[string]sessionToolSecurityMetadata)
+				}
+				h.security[tool.Name()] = sessionToolSecurityMetadata{digest: digest, summary: summary, complete: complete}
+			}
 		}
 		schema := tool.InputSchema()
 		if len(scalarDefaults(schema)) > 0 {
@@ -98,6 +120,20 @@ func (h chainedSessionHooks) PreToolUse(ctx context.Context, name string, input 
 	// Apply the same defaults here, before approval, so the broker hashes and
 	// approves the exact arguments that the decorated handler will receive.
 	nextInput = normalizeSessionToolInput(name, nextInput, h.schemas)
+	securityName := name
+	if name == "ExecuteExtraTool" {
+		var deferred struct {
+			ToolName string `json:"tool_name"`
+		}
+		if json.Unmarshal(nextInput, &deferred) == nil && deferred.ToolName != "" {
+			securityName = deferred.ToolName
+		}
+	}
+	if metadata, ok := h.security[securityName]; ok {
+		ctx = intercept.WithToolSecurityMetadata(ctx, intercept.ToolSecurityMetadata{
+			Digest: metadata.digest, Summary: metadata.summary, Complete: metadata.complete,
+		})
+	}
 	block, message, mandatoryUpdated := h.mandatory.PreToolUse(ctx, name, nextInput)
 	if mandatoryUpdated != nil {
 		return block, message, mandatoryUpdated

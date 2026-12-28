@@ -694,6 +694,13 @@ func optionalStringMatches(value *string, expected string) bool {
 // approvalMatches verifies that the row approved by a human is still the exact
 // tool call that is waiting to execute. A missing/ambiguous SDK correlation is
 // deliberately rejected rather than guessed.
+func actionContextValue(action *db.InterceptActionContext) db.InterceptActionContext {
+	if action == nil {
+		return db.InterceptActionContext{}
+	}
+	return *action
+}
+
 func approvalMatches(detail *db.InterceptDetail, expected *db.InterceptAudit, convID int64, taskID, agentName, toolName string, input []byte) bool {
 	if detail == nil || expected == nil || detail.Audit == nil {
 		return false
@@ -714,12 +721,15 @@ func approvalMatches(detail *db.InterceptDetail, expected *db.InterceptAudit, co
 	if expected.InputDigest == "" || expected.InputDigest != inputDigest || digestInput(detail.ToolInput) != inputDigest {
 		return false
 	}
-	actionDigest := digestAction(convID, taskID, agentName, toolName, expected.RunID, expected.ToolUseID, inputDigest)
+	actionDigest := digestAction(convID, taskID, agentName, toolName, expected.RunID, expected.ToolUseID, expected.ToolConfigDigest, actionContextValue(expected.ActionContext), inputDigest)
 	if expected.ActionDigest == "" || expected.ActionDigest != actionDigest {
 		return false
 	}
 	return detail.Audit.ActionDigest == expected.ActionDigest &&
 		detail.Audit.InputDigest == inputDigest &&
+		detail.Audit.ToolConfigDigest == expected.ToolConfigDigest &&
+		detail.Audit.ToolConfigSummary == expected.ToolConfigSummary &&
+		actionContextValue(detail.Audit.ActionContext) == actionContextValue(expected.ActionContext) &&
 		detail.Audit.Correlation == "exact" &&
 		detail.Audit.RunID == expected.RunID &&
 		detail.Audit.ToolUseID == expected.ToolUseID

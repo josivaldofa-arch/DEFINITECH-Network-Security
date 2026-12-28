@@ -132,6 +132,13 @@ type overriddenTool struct {
 }
 
 func (o *overriddenTool) Description() string         { return o.desc }
+func (o *overriddenTool) ToolSecurityMetadata() (string, string, bool, bool) {
+	provider, ok := o.CoreTool.(ToolSecurityMetadataProvider)
+	if !ok {
+		return "", "", false, false
+	}
+	return provider.ToolSecurityMetadata()
+}
 func (o *overriddenTool) InputSchema() map[string]any { return o.schema }
 
 func (o *overriddenTool) Call(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {

@@ -100,9 +100,9 @@ jobs:
         run: |
           go test -count=1 -timeout=10m ./guard
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -count=1 -timeout=10m ./agent -run "TestWithSessionHooksRoundTrip|TestUnconfiguredSessionHooksBlockToolExecution|TestMandatoryHookApprovesFinalTransformedArguments|TestAuxiliaryHookCannotReplaceMissingMandatoryHook|TestSessionHookPanicFailsClosed|TestToolSchemaDefaultsAreApprovedBeforeExecution|TestSchemaDefaultCannotBypassConstraintApproval|TestDeferredToolDefaultsAreApprovedBeforeExecution|TestDedupeToolNamesKeepsBaseRegistration"
+          go test -count=1 -timeout=10m ./agent -run "TestWithSessionHooksRoundTrip|TestUnconfiguredSessionHooksBlockToolExecution|TestMandatoryHookApprovesFinalTransformedArguments|TestAuxiliaryHookCannotReplaceMissingMandatoryHook|TestSessionHookPanicFailsClosed|TestToolSchemaDefaultsAreApprovedBeforeExecution|TestSchemaDefaultCannotBypassConstraintApproval|TestDeferredToolDefaultsAreApprovedBeforeExecution|TestDedupeToolNamesKeepsBaseRegistration|TestCustomToolSecurityMetadata|TestWithRunInfoAttachesApprovalContext"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -count=1 -timeout=10m ./server -run "TestCustomToolNamesCannotShadowSystemTools|TestCustomHostToolCannotShadowPlatformTool|TestSystemToolMetadataWinsDuplicateKey|TestCustomRowCannotOverrideCodeOwnedHostTool"
+          go test -count=1 -timeout=10m ./server -run "TestCustomToolNamesCannotShadowSystemTools|TestCustomHostToolCannotShadowPlatformTool|TestSystemToolMetadataWinsDuplicateKey|TestCustomRowCannotOverrideCodeOwnedHostTool|TestCustomToolSecuritySnapshot|TestMCPServerAuthorization|TestMCPServerSecuritySnapshot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -count=1 -timeout=10m ./intercept -run '^TestTrace'
 
@@ -217,22 +217,33 @@ jobs:
         shell: pwsh
         run: |
           $root = Join-Path $env:ProgramData "DEFINITECH\Network Security"
-          $nsisLog = Join-Path $root "nsis-installer.log"
-          $log = Join-Path $root "postgres-install.log"
-          if (Test-Path $nsisLog) { Write-Host "=== NSIS installer progress ==="; Get-Content $nsisLog -Tail 100 } else { Write-Host "NSIS startup log was not created." }
-          if (Test-Path $log) {
-            Write-Host "=== PostgreSQL bootstrap progress ==="
-            Get-Content $log -Tail 200
-          } else {
-            Write-Host "PostgreSQL bootstrap progress log was not created."
+          $logs = @(
+            (Join-Path $env:TEMP "DEFINITECH-PostgreSQL\bootstrap.log"),
+            (Join-Path $root "postgres-install.log"),
+            (Join-Path $root "nsis-installer.log")
+          )
+          foreach ($path in $logs) {
+            Write-Host "=== Diagnostic log: $path ==="
+            if (Test-Path -LiteralPath $path) {
+              try {
+                Get-Content -LiteralPath $path -Tail 200 -ErrorAction Stop
+              } catch {
+                Write-Host "Could not read log: $($_.Exception.Message)"
+                & icacls.exe $path
+              }
+            } else {
+              Write-Host "Log not created."
+            }
           }
+          Write-Host "=== Current identity and groups ==="
+          whoami /groups
           Write-Host "=== Relevant services ==="
           Get-Service -Name "DEFINITECH*" -ErrorAction SilentlyContinue | Format-Table -AutoSize
           Write-Host "=== Relevant processes ==="
-          Get-Process -Name "DEFINITECH-Network-Security-Setup","postgres","initdb","pg_ctl","powershell" -ErrorAction SilentlyContinue |
+          Get-Process -Name "DEFINITECH-Network-Security-Setup","postgres","initdb","pg_ctl","powershell","postgresql-18.7-4-windows-x64","postgresql-17.12-4-windows-x64" -ErrorAction SilentlyContinue |
             Select-Object ProcessName, Id, CPU, StartTime | Format-Table -AutoSize
-          Get-CimInstance Win32_Process -Filter "Name='DEFINITECH-Network-Security-Setup.exe'" | Select-Object ProcessId, ParentProcessId, CommandLine | Format-List
-
+          Get-CimInstance Win32_Process -Filter "Name='DEFINITECH-Network-Security-Setup.exe'" |
+            Select-Object ProcessId, ParentProcessId, CommandLine | Format-List
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
@@ -291,7 +302,10 @@ jobs:
         run: go test -count=1 -timeout=10m ./guard
 
       - name: Test approval lifecycle through the SDK
-        run: go test -count=1 -timeout=10m ./agent -run "TestCaptureApprovalLifecycle|TestCaptureMandatoryToolApprovalLifecycle"
+        run: go test -count=1 -timeout=10m ./agent -run "TestCaptureApprovalLifecycle|TestCaptureMandatoryToolApprovalLifecycle|TestCustomToolSecurityMetadata|TestWithRunInfoAttachesApprovalContext"
+
+      - name: Test custom and MCP tool configuration binding
+        run: go test -count=1 -timeout=10m ./server -run "TestCustomToolSecuritySnapshot|TestMCPServerAuthorization|TestMCPServerSecuritySnapshot"
 
       - name: Test action binding and approval failure paths
         run: go test -count=1 -timeout=10m ./intercept -run "TestTrace|TestHandleAsk|TestApprovalMatches"

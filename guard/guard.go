@@ -10,14 +10,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
-	"strings"
 
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/hook"
 )
-
 // AuditEntry records one gated tool call.
 type AuditEntry struct {
 	TS      int64  `json:"ts"`
@@ -230,6 +229,33 @@ func (g *Guard) requireHumanApproval(ctx context.Context, ev hook.Event, cmd str
 		return g.block(ev.ToolName, systemBlockMessage(dec.Message), cmd)
 	}
 	dec = mandatoryApprovalDecision(dec)
+	if metadata, ok := intercept.ToolSecurityMetadataFromContext(ctx); ok {
+		if !metadata.Complete || metadata.Digest == "" || strings.TrimSpace(metadata.Summary) == "" {
+			return g.block(ev.ToolName, systemBlockMessage("definição do custom tool incompleta; execução negada até que a configuração possa ser apresentada integralmente"), cmd)
+		}
+		dec.Message = strings.TrimSpace(dec.Message + "\n\nDefinição efetiva da ferramenta (SHA-256 " + metadata.Digest + "):\n" + metadata.Summary)
+	}
+	if actionContext, ok := intercept.ActionContextFromContext(ctx); ok {
+		contextLines := make([]string, 0, 5)
+		if actionContext.TaskID > 0 {
+			contextLines = append(contextLines, fmt.Sprintf("Tarefa: %d", actionContext.TaskID))
+		}
+		if actionContext.ExplorationID > 0 {
+			contextLines = append(contextLines, fmt.Sprintf("Exploração: %d", actionContext.ExplorationID))
+		}
+		if actionContext.IntentID > 0 {
+			contextLines = append(contextLines, fmt.Sprintf("Intenção: %d", actionContext.IntentID))
+		}
+		if actionContext.SessionID != "" {
+			contextLines = append(contextLines, "Sessão: "+actionContext.SessionID)
+		}
+		if actionContext.WorkDir != "" {
+			contextLines = append(contextLines, "Diretório de execução: "+actionContext.WorkDir)
+		}
+		if len(contextLines) > 0 {
+			dec.Message = strings.TrimSpace(dec.Message + "\n\nContexto vinculado à aprovação:\n" + strings.Join(contextLines, "\n"))
+		}
+	}
 	if !g.interceptor.HandleAsk(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input) {
 		return g.block(ev.ToolName, systemBlockMessage("aprovação humana não concedida; recusa, cancelamento, timeout ou falha do broker"), cmd)
 	}

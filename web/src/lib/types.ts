@@ -1691,6 +1691,16 @@ export interface InterceptAudit {
   correlation: "exact" | "ambiguous" | "unavailable";
   input_digest: string;
   action_digest?: string;
+  tool_config_digest?: string;
+  tool_config_summary?: string;
+  action_context?: {
+    task_id?: number;
+    exploration_id?: number;
+    intent_id?: number;
+    session_id?: string;
+    work_dir?: string;
+    tmp_dir?: string;
+  };
   user_message: string;
   user_truncated?: boolean;
   context:

@@ -154,19 +154,23 @@ func TestTraceActionDigestBindsToolAndContext(t *testing.T) {
 	input := []byte(`{"command":"systemctl restart sshd","target":"host-1"}`)
 	ctx := WithTaskContext(context.Background(), "task-1", "worker", nil)
 	ctx, trace := WithTrace(ctx, "review context", nil)
+	ctx = WithToolSecurityMetadata(ctx, ToolSecurityMetadata{Digest: "config-v1", Summary: "command template", Complete: true})
+	ctx = WithActionContext(ctx, db.InterceptActionContext{TaskID: 17, ExplorationID: 5, IntentID: 9, SessionID: "chat-1", WorkDir: "C:\\tasks\\17", TmpDir: "C:\\temp"})
 	trace.Start("tool-use-1", "Bash", input)
 	audit := auditFor(WithCall(ctx, "Bash", input), Decision{Action: "ask"}, 42, "Bash", input, "pending")
-	if audit.ActionDigest == "" {
-		t.Fatal("action digest is empty")
+	if audit.ActionDigest == "" || audit.ToolConfigDigest != "config-v1" || audit.ToolConfigSummary != "command template" {
+		t.Fatalf("action/config digest metadata missing: %+v", audit)
 	}
 	base := audit.ActionDigest
 	changed := []string{
-		digestAction(43, "task-1", "worker", "Bash", audit.RunID, audit.ToolUseID, audit.InputDigest),
-		digestAction(42, "task-2", "worker", "Bash", audit.RunID, audit.ToolUseID, audit.InputDigest),
-		digestAction(42, "task-1", "planner", "Bash", audit.RunID, audit.ToolUseID, audit.InputDigest),
-		digestAction(42, "task-1", "worker", "Write", audit.RunID, audit.ToolUseID, audit.InputDigest),
-		digestAction(42, "task-1", "worker", "Bash", audit.RunID, "tool-use-2", audit.InputDigest),
-		digestAction(42, "task-1", "worker", "Bash", audit.RunID, audit.ToolUseID, digestInput([]byte(`{"command":"whoami"}`))),
+		digestAction(43, "task-1", "worker", "Bash", audit.RunID, audit.ToolUseID, audit.ToolConfigDigest, actionContextValue(audit.ActionContext), audit.InputDigest),
+		digestAction(42, "task-2", "worker", "Bash", audit.RunID, audit.ToolUseID, audit.ToolConfigDigest, actionContextValue(audit.ActionContext), audit.InputDigest),
+		digestAction(42, "task-1", "planner", "Bash", audit.RunID, audit.ToolUseID, audit.ToolConfigDigest, actionContextValue(audit.ActionContext), audit.InputDigest),
+		digestAction(42, "task-1", "worker", "Write", audit.RunID, audit.ToolUseID, audit.ToolConfigDigest, actionContextValue(audit.ActionContext), audit.InputDigest),
+		digestAction(42, "task-1", "worker", "Bash", audit.RunID, "tool-use-2", audit.ToolConfigDigest, actionContextValue(audit.ActionContext), audit.InputDigest),
+		digestAction(42, "task-1", "worker", "Bash", audit.RunID, audit.ToolUseID, audit.ToolConfigDigest, actionContextValue(audit.ActionContext), digestInput([]byte(`{"command":"whoami"}`))),
+		digestAction(42, "task-1", "worker", "Bash", audit.RunID, audit.ToolUseID, "config-v2", actionContextValue(audit.ActionContext), audit.InputDigest),
+		func() string { changed := actionContextValue(audit.ActionContext); changed.WorkDir += "-changed"; return digestAction(42, "task-1", "worker", "Bash", audit.RunID, audit.ToolUseID, audit.ToolConfigDigest, changed, audit.InputDigest) }(),
 	}
 	for index, digest := range changed {
 		if digest == base {
@@ -181,6 +185,8 @@ func TestApprovalMatchesExactCallAndRejectsMutation(t *testing.T) {
 	taskID := "task-1"
 	ctx := WithTaskContext(context.Background(), taskID, "worker", nil)
 	ctx, trace := WithTrace(ctx, "review context", nil)
+	ctx = WithToolSecurityMetadata(ctx, ToolSecurityMetadata{Digest: "config-v1", Summary: "command template", Complete: true})
+	ctx = WithActionContext(ctx, db.InterceptActionContext{TaskID: 17, ExplorationID: 5, IntentID: 9, SessionID: "chat-1", WorkDir: "C:\\tasks\\17", TmpDir: "C:\\temp"})
 	trace.Start("tool-use-1", "Bash", input)
 	audit := auditFor(WithCall(ctx, "Bash", input), Decision{Action: "ask"}, convID, "Bash", input, "pending")
 	detail := &db.InterceptDetail{
@@ -201,6 +207,28 @@ func TestApprovalMatchesExactCallAndRejectsMutation(t *testing.T) {
 		t.Fatal("unchanged manually approved call did not match")
 	}
 	mutated := *detail
+	tamperedAudit := *audit
+	tamperedAudit.ToolConfigDigest = "different-config"
+	mutated.Audit = &tamperedAudit
+	if approvalMatches(&mutated, audit, convID, taskID, "worker", "Bash", input) {
+		t.Fatal("changed custom-tool config digest retained approval")
+	}
+	mutated = *detail
+	tamperedAudit = *audit
+	tamperedAudit.ToolConfigSummary = "different summary"
+	mutated.Audit = &tamperedAudit
+	if approvalMatches(&mutated, audit, convID, taskID, "worker", "Bash", input) {
+		t.Fatal("changed custom-tool config summary retained approval")
+	}
+	mutated = *detail
+	tamperedAudit = *audit
+	tamperedAudit.ToolConfigSummary = audit.ToolConfigSummary
+	tamperedAudit.ActionContext = &db.InterceptActionContext{TaskID: 17, WorkDir: "changed"}
+	mutated.Audit = &tamperedAudit
+	if approvalMatches(&mutated, audit, convID, taskID, "worker", "Bash", input) {
+		t.Fatal("changed execution context retained approval")
+	}
+	mutated = *detail
 	mutated.ToolInput = json.RawMessage(`{"command":"whoami","target":"host-1"}`)
 	if approvalMatches(&mutated, audit, convID, taskID, "worker", "Bash", input) {
 		t.Fatal("mutated tool parameters retained approval")

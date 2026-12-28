@@ -19,12 +19,24 @@ type InterceptContextEntry struct {
 
 // InterceptAudit is captured at review time. It is deliberately excluded from
 // polling/list responses; old rows have no audit instead of reconstructed data.
+type InterceptActionContext struct {
+	TaskID        int64  `json:"task_id,omitempty"`
+	ExplorationID int64  `json:"exploration_id,omitempty"`
+	IntentID      int64  `json:"intent_id,omitempty"`
+	SessionID     string `json:"session_id,omitempty"`
+	WorkDir       string `json:"work_dir,omitempty"`
+	TmpDir        string `json:"tmp_dir,omitempty"`
+}
+
 type InterceptAudit struct {
 	RunID            string                  `json:"run_id,omitempty"`
 	ToolUseID        string                  `json:"tool_use_id,omitempty"`
 	Correlation      string                  `json:"correlation"` // exact | ambiguous | unavailable
 	InputDigest      string                  `json:"input_digest"`
 	ActionDigest     string                  `json:"action_digest,omitempty"`
+	ToolConfigDigest string                  `json:"tool_config_digest,omitempty"`
+	ToolConfigSummary string                 `json:"tool_config_summary,omitempty"`
+	ActionContext     *InterceptActionContext `json:"action_context,omitempty"`
 	UserMessage      string                  `json:"user_message"`
 	UserTruncated    bool                    `json:"user_truncated,omitempty"`
 	Context          []InterceptContextEntry `json:"context"`

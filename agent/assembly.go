@@ -129,6 +129,14 @@ func guardPanic(t actool.CoreTool) actool.CoreTool { return &guardedTool{CoreToo
 
 type guardedTool struct{ actool.CoreTool }
 
+func (g *guardedTool) ToolSecurityMetadata() (string, string, bool, bool) {
+	provider, ok := g.CoreTool.(ToolSecurityMetadataProvider)
+	if !ok {
+		return "", "", false, false
+	}
+	return provider.ToolSecurityMetadata()
+}
+
 func (g *guardedTool) Call(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (res actool.Result, err error) {
 	defer func() {
 		if r := recover(); r != nil {

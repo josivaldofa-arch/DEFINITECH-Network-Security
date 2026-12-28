@@ -74,3 +74,30 @@ func TestCustomRowCannotOverrideCodeOwnedHostTool(t *testing.T) {
 		t.Fatal("custom database row overrode a code-owned host tool")
 	}
 }
+
+func TestCustomToolSecuritySnapshotBindsFullConfigAndRedactsSecrets(t *testing.T) {
+	first := json.RawMessage(`{"command":"echo {args}","timeout_ms":1000}`)
+	second := json.RawMessage(`{"command":"whoami {args}","timeout_ms":1000}`)
+	d1, summary, complete := customToolSecuritySnapshot("command", first)
+	d2, _, complete2 := customToolSecuritySnapshot("command", second)
+	if !complete || !complete2 || d1 == "" || d1 == d2 || !strings.Contains(summary, "echo") {
+		t.Fatalf("custom command snapshot incomplete or not bound to config: digest1=%s digest2=%s summary=%q", d1, d2, summary)
+	}
+
+	http := json.RawMessage(`{"method":"POST","url":"https://example.test/api?token=topsecret","headers":{"Authorization":"Bearer topsecret","X-Mode":"safe"},"body":"{\"api_key\":\"topsecret\"}","timeout_ms":1000}`)
+	digest, redacted, ok := customToolSecuritySnapshot("http", http)
+	if !ok || digest == "" || strings.Contains(redacted, "topsecret") {
+		t.Fatalf("HTTP summary leaked a secret or was incomplete: digest=%s summary=%q complete=%v", digest, redacted, ok)
+	}
+}
+
+func TestCustomToolSecuritySnapshotRejectsTruncatedDefinition(t *testing.T) {
+	raw, err := json.Marshal(scriptExec{Code: strings.Repeat("x", customToolApprovalSummaryLimit+1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, summary, complete := customToolSecuritySnapshot("script", raw)
+	if digest == "" || complete || !strings.Contains(summary, "resumo truncado") {
+		t.Fatalf("oversized custom script was not marked incomplete: digest=%s complete=%v", digest, complete)
+	}
+}

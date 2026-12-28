@@ -176,3 +176,15 @@ Qualquer divergência, impossibilidade de correlação ou falha na leitura bloqu
 Foram adicionados testes para digest por contexto/ferramenta/argumentos, rejeição de parâmetros ou contexto alterados, correlação ambígua, replay da decisão, cancelamento, timeout negado e indisponibilidade do banco. A suíte Linux usa PostgreSQL efêmero para executar os testes reais do fluxo SDK → hook → aprovação → execução; o runner Windows mantém os testes focados que não dependem de um PostgreSQL local.
 
 **Limitações que permanecem abertas:** vincular também o digest da definição/configuração de ferramentas personalizadas (templates de comando, script e HTTP) à aprovação; formalizar e auditar a autorização administrativa de inicialização de processos MCP; e validar integralmente os cenários de execução e verificação pós-ação no Windows. Portanto, esta atualização fortalece o vínculo da aprovação, mas não declara o broker pronto para produção.
+
+## Atualização de implementação — configuração de ferramentas e MCP
+
+As definições de custom tools (command, script e HTTP) agora são canonicalizadas e recebem SHA-256. A aprovação mostra um resumo com segredos conhecidos redigidos; o digest completo, incluindo os valores originais da configuração, integra o action_digest e fica registrado na auditoria. Resumos incompletos ou maiores que o limite impedem a execução.
+
+Ferramentas MCP também recebem o digest e o resumo redigido da configuração integral do servidor. A inicialização exige simultaneamente habilitação administrativa e visibilidade direta para o agente ou vínculo a uma skill visível. Configurações que não possam ser apresentadas integralmente não iniciam. Cada ferramenta MCP herda o digest do servidor, vinculando a aprovação à configuração efetivamente carregada. A inicialização usa o executor gerenciado e registra nos logs o digest e a autorização administrativa.
+
+**Limitação restante:** a autorização de inicialização MCP está condicionada e registrada nos logs do servidor, mas ainda não existe um evento de ciclo de vida MCP separado em uma tabela persistente de auditoria. Também não há verificação independente obrigatória do estado do sistema após uma remediação; o estado atual registra o resultado informado pela ferramenta, que não equivale a confirmar o estado real do alvo.
+
+## Contexto de execução vinculado à aprovação
+
+O action_digest também incorpora o contexto de execução propagado pelo RunInfo de cada sessão: identificadores de tarefa, exploração e intenção, identificador da sessão, diretório de trabalho e diretório temporário. Esse contexto é armazenado na auditoria e apresentado na solicitação de aprovação. Alterar o contexto ou a definição da ferramenta invalida a correspondência da aprovação.

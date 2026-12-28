@@ -21,6 +21,47 @@ const (
 	outputLimit  = 64 * 1024
 )
 
+
+type ToolSecurityMetadata struct {
+	Digest   string
+	Summary  string
+	Complete bool
+}
+
+type actionContextKey struct{}
+
+func WithActionContext(ctx context.Context, action db.InterceptActionContext) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, actionContextKey{}, action)
+}
+
+func ActionContextFromContext(ctx context.Context) (db.InterceptActionContext, bool) {
+	if ctx == nil {
+		return db.InterceptActionContext{}, false
+	}
+	action, ok := ctx.Value(actionContextKey{}).(db.InterceptActionContext)
+	return action, ok
+}
+
+type toolSecurityMetadataContextKey struct{}
+
+func WithToolSecurityMetadata(ctx context.Context, metadata ToolSecurityMetadata) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, toolSecurityMetadataContextKey{}, metadata)
+}
+
+func ToolSecurityMetadataFromContext(ctx context.Context) (ToolSecurityMetadata, bool) {
+	if ctx == nil {
+		return ToolSecurityMetadata{}, false
+	}
+	metadata, ok := ctx.Value(toolSecurityMetadataContextKey{}).(ToolSecurityMetadata)
+	return metadata, ok
+}
+
 type traceKey struct{}
 type callKey struct{}
 type completion func(status, output string, truncated bool)
@@ -183,7 +224,13 @@ func auditFor(ctx context.Context, dec Decision, convID int64, toolName string, 
 	a.ExecutionStatus = "not_started"
 	taskID, agentName := taskInfoFromCtx(ctx)
 	a.InputDigest = digestInput(input)
-	a.ActionDigest = digestAction(convID, taskID, agentName, toolName, a.RunID, a.ToolUseID, a.InputDigest)
+	if metadata, ok := ToolSecurityMetadataFromContext(ctx); ok {
+		a.ToolConfigDigest = metadata.Digest
+		a.ToolConfigSummary = metadata.Summary
+	}
+	actionContext, _ := ActionContextFromContext(ctx)
+	a.ActionContext = &actionContext
+	a.ActionDigest = digestAction(convID, taskID, agentName, toolName, a.RunID, a.ToolUseID, a.ToolConfigDigest, actionContext, a.InputDigest)
 	if status == "allowed" {
 		a.EffectiveAction, a.ExecutionStatus = "allow", "awaiting_result"
 		if a.Correlation != "exact" {
@@ -211,16 +258,18 @@ func (i *Interceptor) bindResult(ctx context.Context, id int64, audit *db.Interc
 	})
 }
 
-func digestAction(convID int64, taskID, agentName, toolName, runID, toolUseID, inputDigest string) string {
+func digestAction(convID int64, taskID, agentName, toolName, runID, toolUseID, toolConfigDigest string, actionContext db.InterceptActionContext, inputDigest string) string {
 	payload, _ := json.Marshal(struct {
 		ConversationID int64  `json:"conversation_id"`
 		TaskID         string `json:"task_id"`
 		AgentName      string `json:"agent_name"`
 		ToolName       string `json:"tool_name"`
 		RunID          string `json:"run_id"`
-		ToolUseID      string `json:"tool_use_id"`
-		InputDigest    string `json:"input_digest"`
-	}{convID, taskID, agentName, toolName, runID, toolUseID, inputDigest})
+		ToolUseID        string                    `json:"tool_use_id"`
+		ToolConfigDigest string                    `json:"tool_config_digest"`
+		ActionContext    db.InterceptActionContext `json:"action_context"`
+		InputDigest      string                    `json:"input_digest"`
+	}{convID, taskID, agentName, toolName, runID, toolUseID, toolConfigDigest, actionContext, inputDigest})
 	h := sha256.Sum256(payload)
 	return hex.EncodeToString(h[:])
 }

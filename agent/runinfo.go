@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/intercept"
 )
-
 // RunInfo identifies WHICH run a tool call belongs to. Tool assembly only receives
 // (ctx, agentKey) — the task/exploration ids live in the caller's arguments, not the
 // ctx — so anything wired at assembly time (currently the Skill ledger in
@@ -37,7 +37,12 @@ type runInfoKey struct{}
 
 // WithRunInfo attaches run attribution to ctx.
 func WithRunInfo(ctx context.Context, ri RunInfo) context.Context {
-	return context.WithValue(ctx, runInfoKey{}, ri)
+	ctx = context.WithValue(ctx, runInfoKey{}, ri)
+	ctx = intercept.WithActionContext(ctx, db.InterceptActionContext{
+		TaskID: ri.TaskID, ExplorationID: ri.ExplorationID, IntentID: ri.IntentID,
+		SessionID: ri.SessionID, WorkDir: ri.WorkDir, TmpDir: ri.TmpDir,
+	})
+	return ctx
 }
 
 // RunInfoFrom reads the RunInfo (zero value if none attached).
