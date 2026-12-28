@@ -12,12 +12,7 @@ import (
 // WebFetch before the SDK builds the registry, so every agent role gets the
 // same memory/timeout guards and proxy/TLS settings.
 func newAgentSession(ctx context.Context, opts agentcore.Options) *agentcore.Session {
-	if opts.Hooks == nil {
-		opts.Hooks = sessionHooksFromContext(ctx)
-	}
-	if opts.Hooks == nil {
-		opts.Hooks = unconfiguredSessionHooks{}
-	}
+	opts.Hooks = chainSessionHooks(sessionHooksFromContext(ctx), opts.Hooks)
 	if opts.Tools == nil {
 		opts.Tools = guardedDefaultTools()
 	} else if opts.EnableWebFetch {
