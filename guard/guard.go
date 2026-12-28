@@ -91,7 +91,7 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) (result hook.Resu
 	if ev.ToolName == "shell_open" || ev.ToolName == "shell_send" {
 		return g.block(ev.ToolName, systemBlockMessage("shell interativo está desabilitado pela política de segurança"), cmd)
 	}
-	if g.requiresHumanApproval(ev.ToolName) {
+	if g.requiresHumanApproval(ev.ToolName, ev.Input) {
 		return g.requireHumanApproval(ctx, ev, cmd)
 	}
 
@@ -105,12 +105,43 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) (result hook.Resu
 // requiresHumanApproval is deliberately conservative: only the SDK's confined
 // workspace/read tools and application-owned domain tools are trusted. Bash,
 // every MCP tool and every unrecognized SDK/host tool require a human decision.
-func (g *Guard) requiresHumanApproval(toolName string) bool {
-	if toolName == "Bash" || strings.HasPrefix(toolName, "mcp__") {
+func (g *Guard) requiresHumanApproval(toolName string, input []byte) bool {
+	switch toolName {
+	case "Bash", "add_task_scope", "add_company_scope":
+		// Bash may execute arbitrary commands. These two domain tools explicitly
+		// widen the authorized target scope and must never be auto-approved.
+		return true
+	case "set_constraints":
+		// Adding an allow constraint can relax the task's operation boundary.
+		// Deny-only constraints are restrictive and remain autonomous.
+		return containsAllowConstraint(input)
+	}
+	if strings.HasPrefix(toolName, "mcp__") {
 		return true
 	}
 	_, trusted := g.trustedTools[toolName]
 	return !trusted
+}
+
+func containsAllowConstraint(input []byte) bool {
+	var args struct {
+		Type string `json:"type"`
+		Constraints []struct {
+			Type string `json:"type"`
+		} `json:"constraints"`
+	}
+	if err := json.Unmarshal(input, &args); err != nil {
+		return true // malformed policy input fails closed
+	}
+	if len(args.Constraints) > 0 {
+		for _, item := range args.Constraints {
+			if strings.EqualFold(strings.TrimSpace(item.Type), "allow") {
+				return true
+			}
+		}
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(args.Type), "allow")
 }
 
 func mandatoryApprovalDecision(dec intercept.Decision) intercept.Decision {
