@@ -132,7 +132,7 @@ Essa política é intencionalmente conservadora: até existir classificação co
 
 Cada solicitação obrigatória cria um registro pendente individual e aguarda a decisão associada àquele registro. O fluxo de captura associa o nome da ferramenta e o hash da entrada bruta ao identificador de chamada do SDK (`ToolUseID`), além do contexto de tarefa/conversa. Não há cache de autorização nem regra persistente de allow criada pela aprovação.
 
-A integração utiliza o registro de auditoria e o mecanismo de aprovação já existentes em `intercept.HandleAsk`. Hooks auxiliares podem transformar argumentos antes da verificação; o broker obrigatório roda por último e avalia os bytes finais que serão entregues a `CoreTool.Call`. Panics em hooks também bloqueiam a chamada. O teste de integração verifica aprovação, recusa, execução ou bloqueio do efeito e a presença de `Correlation`, `ToolUseID` e `InputDigest`.
+A integração utiliza o registro de auditoria e o mecanismo de aprovação já existentes em `intercept.HandleAsk`. Hooks auxiliares podem transformar argumentos antes da verificação; o pipeline aplica os defaults escalares do schema antes do broker obrigatório, que roda por último e avalia os argumentos efetivos que serão entregues a `CoreTool.Call`. O contexto preserva a entrada original do SDK para correlacionar `ToolUseID`, enquanto `InputDigest` usa o JSON canônico dos argumentos efetivos. Panics em hooks também bloqueiam a chamada. O teste de integração verifica aprovação, recusa, execução ou bloqueio do efeito e a presença de `Correlation`, `ToolUseID` e `InputDigest`.
 
 ### Testes adicionados e validação pendente
 
@@ -152,8 +152,9 @@ O workflow Windows foi ampliado para formatar os arquivos alterados e executar `
 3. Completar a classificação tipada por capacidade, alvo e contexto; as regras atuais cobrem operações de alto risco conhecidas, mas ainda não representam uma classificação completa de remediações.
 4. Implementar aprovação reforçada e políticas específicas para operações críticas (serviços, acesso remoto e reinicialização), além da confirmação individual já exigida para Bash/MCP/desconhecidas.
 5. Decidir e implementar a autorização explícita para inicialização de processos MCP; atualmente o processo é gerenciado, mas sua inicialização não passa pelo hook de ferramenta.
-6. Validar que todas as ferramentas adicionadas dinamicamente pelo SDK e por integrações futuras permanecem cobertas pelo hook obrigatório.
-7. Adicionar testes explícitos de replay, alteração de parâmetros, expiração, cancelamento e indisponibilidade do banco/auditoria.
-8. Validar a trilha de auditoria completa, incluindo resultado e verificação posterior.
+6. Incluir a configuração efetiva/hash de templates de ferramentas customizadas (comando, script e HTTP) na tela e no vínculo da aprovação; hoje o nome e os argumentos normalizados são auditados, mas o template configurado fica fora do `InputDigest`.
+7. Validar que todas as ferramentas adicionadas dinamicamente pelo SDK e por integrações futuras permanecem cobertas pelo hook obrigatório.
+8. Adicionar testes explícitos de replay, alteração de parâmetros, expiração, cancelamento e indisponibilidade do banco/auditoria.
+9. Validar a trilha de auditoria completa, incluindo resultado e verificação posterior.
 
 **Estado:** a primeira barreira obrigatória está implementada na branch de desenvolvimento; a validação Windows e as lacunas acima continuam abertas. A branch `main` não foi alterada.
