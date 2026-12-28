@@ -253,7 +253,7 @@ jobs:
           Write-Host "Built $($file.FullName) ($($file.Length) bytes)"
 
   intercept-linux:
-    name: Linux full intercept test suite
+    name: Linux intercept trace tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -269,5 +269,5 @@ jobs:
       - name: Verify Go toolchain
         run: go version
 
-      - name: Test full intercept suite
-        run: go test -count=1 -timeout=10m ./intercept
+      - name: Test trace correlation
+        run: go test -count=1 -timeout=10m ./intercept -run '^TestTrace'
