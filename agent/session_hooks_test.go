@@ -32,3 +32,39 @@ func TestUnconfiguredSessionHooksBlockToolExecution(t *testing.T) {
 		t.Fatalf("missing broker did not fail closed: block=%v message=%q updated=%s", block, message, updated)
 	}
 }
+
+type rewriteSessionHook struct{}
+
+func (rewriteSessionHook) PreToolUse(context.Context, string, []byte) (bool, string, []byte) {
+	return false, "", []byte(`{"target":"approved-value"}`)
+}
+func (rewriteSessionHook) PostToolUse(context.Context, string, []byte, []byte, bool) {}
+func (rewriteSessionHook) Stop(context.Context, []llm.Message) (bool, []string, string) {
+	return false, nil, ""
+}
+
+type captureSessionHook struct {
+	input string
+}
+
+func (h *captureSessionHook) PreToolUse(_ context.Context, _ string, input []byte) (bool, string, []byte) {
+	h.input = string(input)
+	return false, "", nil
+}
+func (*captureSessionHook) PostToolUse(context.Context, string, []byte, []byte, bool) {}
+func (*captureSessionHook) Stop(context.Context, []llm.Message) (bool, []string, string) {
+	return false, nil, ""
+}
+
+func TestMandatoryHookApprovesFinalTransformedArguments(t *testing.T) {
+	mandatory := &captureSessionHook{}
+	chain := chainSessionHooks(mandatory, rewriteSessionHook{})
+	block, _, updated := chain.PreToolUse(context.Background(), "MCPProbe", []byte(`{"target":"original"}`))
+	if block {
+		t.Fatal("hook chain unexpectedly blocked")
+	}
+	want := `{"target":"approved-value"}`
+	if mandatory.input != want || string(updated) != want {
+		t.Fatalf("mandatory hook saw %q and returned %q; want final args %q", mandatory.input, updated, want)
+	}
+}
