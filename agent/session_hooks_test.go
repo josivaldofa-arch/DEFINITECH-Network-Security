@@ -11,7 +11,9 @@ import (
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	actool "github.com/Autumn-27/norma/tool"
-)type sessionHookProbe struct{}
+)
+
+type sessionHookProbe struct{}
 
 func (sessionHookProbe) PreToolUse(context.Context, string, []byte) (bool, string, []byte) {
 	return false, "", nil
