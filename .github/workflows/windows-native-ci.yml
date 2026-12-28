@@ -100,7 +100,7 @@ jobs:
         run: |
           go test -count=1 -timeout=10m ./guard ./agent
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -count=1 -timeout=10m ./server -run '^(TestCustomToolNamesCannotShadowSystemTools|TestCustomHostToolCannotShadowPlatformTool|TestSystemToolMetadataWinsDuplicateKey|TestCustomRowCannotOverrideCodeOwnedHostTool)
+          go test -count=1 -timeout=10m ./server -run "TestCustomToolNamesCannotShadowSystemTools|TestCustomHostToolCannotShadowPlatformTool|TestSystemToolMetadataWinsDuplicateKey|TestCustomRowCannotOverrideCodeOwnedHostTool"
 
       - name: Test Windows process isolation
         run: go test -count=1 -timeout=2m -v ./internal/toolguard
