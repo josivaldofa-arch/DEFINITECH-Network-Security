@@ -48,3 +48,33 @@ func TestMandatoryApprovalCannotInheritAutomaticAllowOrTimeoutAllow(t *testing.T
 		t.Fatalf("mandatory approval inherited an automatic allow or unsafe timeout: %+v", got)
 	}
 }
+
+func TestScopeExpansionAndConstraintRelaxationRequireApproval(t *testing.T) {
+	g := NewWithInterceptorAndTrustedTools(nil, "add_task_scope", "add_company_scope", "set_constraints")
+	for _, name := range []string{"add_task_scope", "add_company_scope"} {
+		block, _, _ := g.Hooks().PreToolUse(context.Background(), name, []byte(`{}`))
+		if !block {
+			t.Errorf("%s widened scope without an approval broker", name)
+		}
+	}
+	for _, input := range []string{
+		`{"type":"allow","text":"permit active exploitation"}`,
+		`{"constraints":[{"type":"deny","text":"no writes"},{"type":"allow","text":"permit writes"}]}`,
+		`not-json`,
+	} {
+		block, _, _ := g.Hooks().PreToolUse(context.Background(), "set_constraints", []byte(input))
+		if !block {
+			t.Errorf("constraint relaxation or malformed policy input was not blocked: %s", input)
+		}
+	}
+	for _, input := range []string{
+		`{"type":"deny","text":"no destructive actions"}`,
+		`{"constraints":[{"type":"deny","text":"no writes"}]}`,
+		`{}`,
+	} {
+		block, _, _ := g.Hooks().PreToolUse(context.Background(), "set_constraints", []byte(input))
+		if block {
+			t.Errorf("restrictive constraint unexpectedly required approval: %s", input)
+		}
+	}
+}
