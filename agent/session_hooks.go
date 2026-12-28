@@ -56,7 +56,14 @@ func chainSessionHooks(mandatory, extra harness.HookRunner) harness.HookRunner {
 	return chainedSessionHooks{mandatory: mandatory, extra: extra}
 }
 
-func (h chainedSessionHooks) PreToolUse(ctx context.Context, name string, input []byte) (bool, string, []byte) {
+func (h chainedSessionHooks) PreToolUse(ctx context.Context, name string, input []byte) (block bool, message string, updated []byte) {
+	defer func() {
+		if recover() != nil {
+			block = true
+			message = "Execução bloqueada: falha interna em um hook de segurança."
+			updated = nil
+		}
+	}()
 	// Auxiliary hooks run first because they may rewrite arguments. The mandatory
 	// broker runs last, so it approves the exact bytes that CoreTool.Call receives.
 	block, message, updated := h.extra.PreToolUse(ctx, name, input)
