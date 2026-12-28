@@ -138,3 +138,104 @@ func TestCaptureApprovalLifecycle(t *testing.T) {
 		})
 	}
 }
+
+
+// Mandatory broker approvals must remain active even when the SDK permission
+// mode is ModeBypass and no optional intercept rule matches the tool.
+func TestCaptureMandatoryToolApprovalLifecycle(t *testing.T) {
+	dsn, _, err := db.DSN()
+	if err != nil {
+		t.Skip("no test database configured")
+	}
+	d, err := db.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	ic := intercept.New(d)
+
+	for _, tc := range []struct {
+		name, status, execution string
+		approve                 bool
+	}{
+		{"human_allow", "allowed", "succeeded", true},
+		{"human_deny", "denied", "not_executed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := guard.NewWithInterceptor(ic)
+			taskID := "mandatory-approval-" + tc.name
+			t.Cleanup(func() { _, _ = d.Exec(`DELETE FROM intercept_pending WHERE task_id=$1`, taskID) })
+			decisions := 0
+			ctx := intercept.WithTaskContext(t.Context(), taskID, "test-agent", func(a db.Activity) {
+				if a.Kind != "intercept_request" {
+					return
+				}
+				var detail struct {
+					ID int64 `json:"pending_id"`
+				}
+				if err := json.Unmarshal([]byte(a.Detail), &detail); err != nil {
+					t.Error(err)
+					return
+				}
+				decisions++
+				if err := ic.Decide(detail.ID, tc.approve); err != nil {
+					t.Error(err)
+				}
+			})
+			turn, executions := 0, 0
+			provider := captureUsageProvider{stream: func(_ context.Context, yield func(llm.StreamEvent, error) bool) {
+				turn++
+				events := []llm.StreamEvent{{Type: llm.SETextDelta, Text: "done"}, {Type: llm.SEMessageDelta, StopReason: "end_turn"}}
+				if turn == 1 {
+					events = []llm.StreamEvent{
+						{Type: llm.SEToolUseStart, ToolID: "external-call", ToolName: "UnlistedExternalProbe"},
+						{Type: llm.SEToolInputJSON, Text: `{}`}, {Type: llm.SEMessageDelta, StopReason: "tool_use"},
+					}
+				}
+				for _, event := range events {
+					if !yield(event, nil) {
+						return
+					}
+				}
+			}}
+			probe := tool.Build(tool.Spec{Name: "UnlistedExternalProbe", Schema: map[string]any{"type": "object"},
+				Run: func(context.Context, json.RawMessage, *tool.ToolContext) (tool.Result, error) {
+					executions++
+					return tool.Text("probe succeeded"), nil
+				},
+			})
+			_, _, err := captureRun(ctx, agentcore.Options{
+				Provider: provider, Tools: []tool.CoreTool{probe}, Hooks: g.Hooks(),
+				PermissionMode: permission.ModeBypass, WorkingDir: t.TempDir(), MaxTurns: 2,
+			}, "request external operation", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decisions != 1 {
+				t.Fatalf("human decision requests=%d, want exactly one", decisions)
+			}
+			rows, err := d.ListTaskIntercepts(taskID)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("approval rows=%d err=%v", len(rows), err)
+			}
+			detail, err := d.GetInterceptDetail(rows[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if detail.Status != tc.status || detail.Audit == nil ||
+				detail.Audit.ExecutionStatus != tc.execution ||
+				detail.Audit.Correlation != "exact" ||
+				detail.Audit.ToolUseID != "external-call" ||
+				detail.Audit.InputDigest == "" {
+				t.Fatalf("approval was not bound to the exact tool call: row=%+v audit=%+v", detail.InterceptApprovalRow, detail.Audit)
+			}
+			wantExecutions := 0
+			if tc.approve {
+				wantExecutions = 1
+			}
+			if executions != wantExecutions {
+				t.Fatalf("external tool executions=%d, want %d", executions, wantExecutions)
+			}
+		})
+	}
+}
