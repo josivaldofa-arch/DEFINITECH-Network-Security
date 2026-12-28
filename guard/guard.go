@@ -166,6 +166,24 @@ func containsRootDomainAsset(input []byte) bool {
 	return false
 }
 
+
+func deferredToolCall(toolName string, input []byte) (string, []byte, bool) {
+	if toolName != "ExecuteExtraTool" {
+		return "", nil, false
+	}
+	var args struct {
+		ToolName string          `json:"tool_name"`
+		Params   json.RawMessage `json:"params"`
+	}
+	if err := json.Unmarshal(input, &args); err != nil || args.ToolName == "" {
+		return "", nil, false
+	}
+	if len(args.Params) == 0 {
+		args.Params = json.RawMessage("{}")
+	}
+	return args.ToolName, args.Params, true
+}
+
 func mandatoryApprovalDecision(dec intercept.Decision) intercept.Decision {
 	if dec.Message == "" || dec.Action == "allow" {
 		dec.Message = "Esta ferramenta pode produzir efeitos externos; é necessária aprovação humana para esta chamada exata."
@@ -194,7 +212,17 @@ func (g *Guard) requireHumanApproval(ctx context.Context, ev hook.Event, cmd str
 	if ctx.Err() != nil {
 		return g.block(ev.ToolName, systemBlockMessage("execução cancelada antes da aprovação"), cmd)
 	}
+	baseCtx := ctx
 	ctx = intercept.WithCall(ctx, ev.ToolName, ev.Input)
+	if innerName, innerInput, ok := deferredToolCall(ev.ToolName, ev.Input); ok {
+		if strings.EqualFold(innerName, "shell_open") || strings.EqualFold(innerName, "shell_send") {
+			return g.block(ev.ToolName, systemBlockMessage("shell interativo está desabilitado; execução negada"), cmd)
+		}
+		if innerDecision, innerMatched := g.interceptor.Match(innerName, innerInput); innerMatched && strings.EqualFold(innerDecision.Action, "deny") {
+			g.interceptor.Log(baseCtx, intercept.ConvIDFromContext(baseCtx), innerDecision, innerName, innerInput, "denied")
+			return g.block(ev.ToolName, systemBlockMessage(fmt.Sprintf("ferramenta adiada %q bloqueada por regra explícita: %s", innerName, innerDecision.Message)), cmd)
+		}
+	}
 	dec, matched := g.interceptor.Match(ev.ToolName, ev.Input)
 	if matched && dec.Action == "deny" {
 		g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "denied")
