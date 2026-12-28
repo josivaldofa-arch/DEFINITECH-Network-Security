@@ -54,7 +54,7 @@ func AugmentTools(ctx context.Context, agentKey string, base []actool.CoreTool) 
 			cleanup = cl
 		}
 		if len(extra) > 0 {
-			out = append(append([]actool.CoreTool{}, base...), extra...)
+			out = dedupeToolNames(base, extra)
 		}
 	}
 	// DB tools table has the final say on the built-in tools: drop the ones this
@@ -78,6 +78,33 @@ func AugmentTools(ctx context.Context, agentKey string, base []actool.CoreTool) 
 		out[i] = guardPanic(t)
 	}
 	return out, def, cleanup
+}
+
+
+func dedupeToolNames(base, extra []actool.CoreTool) []actool.CoreTool {
+	out := make([]actool.CoreTool, 0, len(base)+len(extra))
+	seen := make(map[string]struct{}, len(base)+len(extra))
+	appendUnique := func(t actool.CoreTool, supplemental bool) {
+		if t == nil {
+			return
+		}
+		name := t.Name()
+		if _, exists := seen[name]; exists {
+			if supplemental {
+				log.Printf("[tools] duplicate supplemental tool %q ignored; existing registration wins", name)
+			}
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, t)
+	}
+	for _, t := range base {
+		appendUnique(t, false)
+	}
+	for _, t := range extra {
+		appendUnique(t, true)
+	}
+	return out
 }
 
 // Install the guarded handler before ToolResolve decorates it with DB defaults.
