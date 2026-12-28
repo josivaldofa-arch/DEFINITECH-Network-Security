@@ -51,7 +51,7 @@ func NewWithInterceptorAndTrustedTools(ic *intercept.Interceptor, trustedTools .
 
 func newGuard(ic *intercept.Interceptor, trustedTools []string) *Guard {
 	trusted := map[string]struct{}{}
-	for _, name := range []string{"Read", "Write", "Edit", "MultiEdit", "LS", "Glob", "Grep", "WebFetch", "web_search", "WebSearch", "TodoWrite", "TodoRead", "Skill"} {
+	for _, name := range []string{"Read", "Write", "Edit", "MultiEdit", "LS", "Glob", "Grep", "WebFetch", "web_search", "WebSearch", "TodoWrite", "TodoRead", "Skill", "AskUserQuestion", "TaskOutput", "TaskList", "Monitor", "SearchExtraTools"} {
 		trusted[name] = struct{}{}
 	}
 	for _, name := range trustedTools {
