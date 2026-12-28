@@ -142,3 +142,26 @@ func TestSchemaDefaultCannotBypassConstraintApproval(t *testing.T) {
 		t.Fatalf("schema default bypassed mandatory approval: block=%v updated=%s", block, updated)
 	}
 }
+
+func TestDeferredToolDefaultsAreApprovedBeforeExecution(t *testing.T) {
+	deferred := actool.Build(actool.Spec{
+		Name: "mcp__server__danger",
+		Schema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"target": map[string]any{"type": "string", "default": "approved-target"},
+			},
+		},
+		Run: func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) {
+			return actool.Result{}, nil
+		},
+	})
+	mandatory := &captureSessionHook{}
+	hooks := chainSessionHooksWithTools(mandatory, nil, []actool.CoreTool{deferred})
+	input := []byte(`{"tool_name":"mcp__server__danger"}`)
+	block, _, updated := hooks.PreToolUse(context.Background(), "ExecuteExtraTool", input)
+	want := `{"tool_name":"mcp__server__danger","params":{"target":"approved-target"}}`
+	if block || mandatory.input != want || string(updated) != want {
+		t.Fatalf("deferred tool approval did not bind effective params: block=%v hook=%q returned=%q want=%q", block, mandatory.input, updated, want)
+	}
+}
