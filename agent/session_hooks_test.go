@@ -68,3 +68,11 @@ func TestMandatoryHookApprovesFinalTransformedArguments(t *testing.T) {
 		t.Fatalf("mandatory hook saw %q and returned %q; want final args %q", mandatory.input, updated, want)
 	}
 }
+
+func TestAuxiliaryHookCannotReplaceMissingMandatoryHook(t *testing.T) {
+	chain := chainSessionHooks(nil, sessionHookProbe{})
+	block, message, _ := chain.PreToolUse(context.Background(), "Bash", []byte(`{"command":"whoami"}`))
+	if !block || message == "" {
+		t.Fatalf("auxiliary hook bypassed missing mandatory broker: block=%v message=%q", block, message)
+	}
+}
