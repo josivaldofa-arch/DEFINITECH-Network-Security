@@ -266,22 +266,23 @@ var (
 )
 
 func isReservedCustomToolKey(key string) bool {
+	key = strings.ToLower(strings.TrimSpace(key))
 	if strings.HasPrefix(key, "mcp__") {
 		return true
 	}
 	reservedCustomToolNamesOnce.Do(func() {
 		reservedCustomToolNames = map[string]struct{}{
-			"WebFetch": {}, "web_search": {}, "WebSearch": {}, "Skill": {},
-			"AskUserQuestion": {}, "TaskOutput": {}, "TaskStop": {}, "TaskList": {},
-			"Monitor": {}, "SearchExtraTools": {}, "ExecuteExtraTool": {},
-			"TodoWrite": {}, "TodoRead": {}, "EnterPlanMode": {}, "ExitPlanMode": {},
-			"Plan": {}, "shell_open": {}, "shell_send": {}, "shell_close": {},
+			"webfetch": {}, "web_search": {}, "websearch": {}, "skill": {},
+			"askuserquestion": {}, "taskoutput": {}, "taskstop": {}, "tasklist": {},
+			"monitor": {}, "searchextratools": {}, "executeextratool": {},
+			"todowrite": {}, "todoread": {}, "enterplanmode": {}, "exitplanmode": {},
+			"plan": {}, "shell_open": {}, "shell_send": {}, "shell_close": {},
 		}
 		for _, tool := range actool.DefaultTools() {
-			reservedCustomToolNames[tool.Name()] = struct{}{}
+			reservedCustomToolNames[strings.ToLower(strings.TrimSpace(tool.Name()))] = struct{}{}
 		}
 		for _, seed := range agent.BuiltinToolSeeds() {
-			reservedCustomToolNames[seed.Key] = struct{}{}
+			reservedCustomToolNames[strings.ToLower(strings.TrimSpace(seed.Key))] = struct{}{}
 		}
 	})
 	_, reserved := reservedCustomToolNames[key]
