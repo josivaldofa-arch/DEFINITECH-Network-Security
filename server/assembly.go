@@ -8,6 +8,7 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
@@ -193,10 +194,28 @@ func wireAgentAugment(pg *db.DB, skillDir, defaultWorkDir string, hostTools func
 }
 
 
+var reservedHostToolNames sync.Map
+
+func rememberHostToolNames(tools []actool.CoreTool) {
+	for _, tool := range tools {
+		if tool != nil {
+			reservedHostToolNames.Store(strings.ToLower(strings.TrimSpace(tool.Name())), struct{}{})
+		}
+	}
+}
+
+func isReservedHostToolName(name string) bool {
+	_, ok := reservedHostToolNames.Load(strings.ToLower(strings.TrimSpace(name)))
+	return ok
+}
+
 func preferredToolRowsByKey(rows []*db.Tool) map[string]*db.Tool {
 	byKey := make(map[string]*db.Tool, len(rows))
 	for _, row := range rows {
 		if row == nil {
+			continue
+		}
+		if !row.System && (isReservedCustomToolKey(row.Key) || isReservedHostToolName(row.Key)) {
 			continue
 		}
 		current, exists := byKey[row.Key]
