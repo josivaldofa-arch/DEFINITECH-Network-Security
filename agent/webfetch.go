@@ -1,15 +1,24 @@
 package agent
 
 import (
+	"context"
+
 	"github.com/Autumn-27/artex/internal/webfetch"
 	"github.com/Autumn-27/norma/agentcore"
+	"github.com/Autumn-27/norma/harness"
 	actool "github.com/Autumn-27/norma/tool"
 )
 
 // newAgentSession installs ARTEX's resource-guarded Bash tool and configurable
 // WebFetch before the SDK builds the registry, so every agent role gets the
 // same memory/timeout guards and proxy/TLS settings.
-func newAgentSession(opts agentcore.Options) *agentcore.Session {
+func newAgentSession(ctx context.Context, opts agentcore.Options) *agentcore.Session {
+	if opts.Hooks == nil {
+		opts.Hooks = sessionHooksFromContext(ctx)
+	}
+	if opts.Hooks == nil {
+		opts.Hooks = unconfiguredSessionHooks{}
+	}
 	if opts.Tools == nil {
 		opts.Tools = guardedDefaultTools()
 	} else if opts.EnableWebFetch {
