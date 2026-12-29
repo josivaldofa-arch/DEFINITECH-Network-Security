@@ -101,3 +101,31 @@ func TestCustomToolSecuritySnapshotRejectsTruncatedDefinition(t *testing.T) {
 		t.Fatalf("oversized custom script was not marked incomplete: digest=%s complete=%v", digest, complete)
 	}
 }
+
+
+func TestCustomToolSecuritySnapshotRedactsSecretsFromCommandAndScript(t *testing.T) {
+	command := json.RawMessage(`{"command":"curl --token topsecret --header 'Authorization: Bearer secondsecret' --api-key=thirdsecret","timeout_ms":1000}`)
+	digest, summary, complete := customToolSecuritySnapshot("command", command)
+	if !complete || digest == "" {
+		t.Fatalf("command security snapshot incomplete: digest=%s summary=%q", digest, summary)
+	}
+	for _, secret := range []string{"topsecret", "secondsecret", "thirdsecret"} {
+		if strings.Contains(summary, secret) {
+			t.Fatalf("command summary leaked %q: %s", secret, summary)
+		}
+	}
+	if !strings.Contains(summary, "[REDACTED]") {
+		t.Fatalf("command summary did not show redaction markers: %s", summary)
+	}
+
+	script := json.RawMessage(`{"code":"export API_TOKEN=fourthsecret\\ncurl --password 'fifth secret'","timeout_ms":1000}`)
+	digest, summary, complete = customToolSecuritySnapshot("script", script)
+	if !complete || digest == "" {
+		t.Fatalf("script security snapshot incomplete: digest=%s summary=%q", digest, summary)
+	}
+	for _, secret := range []string{"fourthsecret", "fifth secret"} {
+		if strings.Contains(summary, secret) {
+			t.Fatalf("script summary leaked %q: %s", secret, summary)
+		}
+	}
+}
