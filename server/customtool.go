@@ -365,7 +365,7 @@ func (t *customToolMetadata) ToolSecurityMetadata() (string, string, bool, bool)
 
 const customToolApprovalSummaryLimit = 24 * 1024
 
-var customSecretAssignment = regexp.MustCompile(`(?i)((?:--)?\\b(?:api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|key|token|secret|password|authorization|cookie|credential)\\b\\s*(?:[:=]|\\s)\\s*)(["']?)[^"' \\t\\r\\n,}]+`)
+var customSecretAssignment = regexp.MustCompile(`(?i)((?:--)?\b(?:api[_-]?(?:key|token)|access[_-]?(?:key|token)|private[_-]?key|client[_-]?secret|refresh[_-]?token|session[_-]?token|key|token|secret|password|passphrase|authorization|cookie|credential)\b\s*(?:[:=]|\s)\s*(?:(?:bearer|basic)\s+)?)(?:"[^"]*"|'[^']*'|[^\s,}]+)`)
 
 func sensitiveCustomField(name string) bool {
 	name = strings.ToLower(name)
@@ -390,7 +390,7 @@ func sensitiveCustomField(name string) bool {
 }
 
 func redactCustomSecrets(value string) string {
-	return customSecretAssignment.ReplaceAllString(value, "${1}${2}[REDACTED]")
+	return customSecretAssignment.ReplaceAllString(value, `${1}"[REDACTED]"`)
 }
 
 func redactedBodySummary(body string) string {
