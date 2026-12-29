@@ -43,7 +43,9 @@ Section "Instalar / reparar"
   FileWrite $R9 "PostgreSQL bootstrap returned: $0.$\r$\n"
   FileClose $R9
   ${If} $0 != 0
+    IfSilent pg_bootstrap_failed
     MessageBox MB_ICONSTOP|MB_OK "A instalação/configuração do PostgreSQL falhou. O serviço DEFINITECH não será substituído. Consulte o log do instalador."
+    pg_bootstrap_failed:
     Abort
   ${EndIf}
 
@@ -65,7 +67,9 @@ Section "Instalar / reparar"
   nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "$\"$INSTDIR\artex.exe$\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "DEFINITECH Network Security"'
   Pop $0
   ${If} $0 != 0
+    IfSilent service_create_failed
     MessageBox MB_ICONSTOP|MB_OK "Não foi possível registrar o serviço DEFINITECH Network Security."
+    service_create_failed:
     Abort
   ${EndIf}
   nsExec::ExecToLog 'sc.exe description "${SERVICE}" "Serviço local DEFINITECH Network Security"'
@@ -73,7 +77,9 @@ Section "Instalar / reparar"
   IfFileExists "$DataRoot\DEFINITECH\PostgreSQL\18\data\postgresql.conf" pg18 0
   IfFileExists "$DataRoot\DEFINITECH\PostgreSQL\17\data\postgresql.conf" pg17 0
   IfFileExists "$DataRoot\DEFINITECH\PostgreSQL\15\data\postgresql.conf" pg15 0
+    IfSilent pg_missing_failed
   MessageBox MB_ICONSTOP|MB_OK "A instância PostgreSQL DEFINITECH não foi localizada."
+    pg_missing_failed:
   Abort
   pg18:
     nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_18}"'
@@ -88,7 +94,9 @@ Section "Instalar / reparar"
     Pop $0
   dependency_done:
   ${If} $0 != 0
+    IfSilent service_dependency_failed
     MessageBox MB_ICONSTOP|MB_OK "Não foi possível vincular o serviço DEFINITECH ao PostgreSQL."
+    service_dependency_failed:
     Abort
   ${EndIf}
 
@@ -101,7 +109,9 @@ Section "Instalar / reparar"
   nsExec::ExecToLog 'sc.exe start "${SERVICE}"'
   Pop $0
   ${If} $0 != 0
+    IfSilent service_start_failed
     MessageBox MB_ICONSTOP|MB_OK "Os componentes foram instalados, mas o serviço não iniciou. Verifique o PostgreSQL e os logs em ProgramData."
+    service_start_failed:
     Abort
   ${EndIf}
 SectionEnd
