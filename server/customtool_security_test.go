@@ -118,7 +118,7 @@ func TestCustomToolSecuritySnapshotRedactsSecretsFromCommandAndScript(t *testing
 		t.Fatalf("command summary did not show redaction markers: %s", summary)
 	}
 
-	script := json.RawMessage(`{"code":"export API_TOKEN=fourthsecret\\ncurl --password 'fifth secret'","timeout_ms":1000}`)
+	script := json.RawMessage(`{"code":"export API_TOKEN=fourthsecret\ncurl --password 'fifth secret'","timeout_ms":1000}`)
 	digest, summary, complete = customToolSecuritySnapshot("script", script)
 	if !complete || digest == "" {
 		t.Fatalf("script security snapshot incomplete: digest=%s summary=%q", digest, summary)
