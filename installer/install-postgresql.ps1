@@ -38,6 +38,19 @@ function New-RandomSecret {
     try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
     return ([BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant() + 'A!9z')
 }
+function Get-Sha256Hex([string]$Path) {
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    $stream = $null
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        $hash = $algorithm.ComputeHash($stream)
+        return [BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
+    } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+        $algorithm.Dispose()
+    }
+}
+
 function Set-AdminOnlyDirectoryAcl([string]$Path) {
     & icacls.exe $Path /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /T /C | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Não foi possível restringir o diretório de provisionamento: $Path" }
@@ -182,7 +195,8 @@ try {
         Write-ProgressLog 'Download iniciado; timeout máximo de 5 minutos.'
         Invoke-WebRequest -Uri $downloadUrl -OutFile $installerPath -UseBasicParsing -TimeoutSec 300
         Write-ProgressLog "Download concluído: $((Get-Item -LiteralPath $installerPath).Length) bytes."
-        $actualHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $actualHash = Get-Sha256Hex $installerPath
+        Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
         if ($actualHash -ne $sha256) { throw "O SHA-256 do instalador PostgreSQL não confere. Esperado: $sha256; recebido: $actualHash." }
         $signature = Get-AuthenticodeSignature -FilePath $installerPath
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'EnterpriseDB') {
