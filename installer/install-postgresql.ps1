@@ -196,10 +196,9 @@ try {
         Invoke-WebRequest -Uri $downloadUrl -OutFile $installerPath -UseBasicParsing -TimeoutSec 300
         Write-ProgressLog "Download concluído: $((Get-Item -LiteralPath $installerPath).Length) bytes."
         $actualHash = Get-Sha256Hex $installerPath
-        # Get-AuthenticodeSignature auto-importa o módulo Microsoft.PowerShell.Security.
-        # Importá-lo explicitamente aqui pode duplicar ExtendedTypeData no PowerShell 7
-        # hospedado pelo instalador NSIS e interromper o provisionamento.
         if ($actualHash -ne $sha256) { throw "O SHA-256 do instalador PostgreSQL não confere. Esperado: $sha256; recebido: $actualHash." }
+        # O NSIS inicia Windows PowerShell em modo não interativo; carregar o módulo explicitamente evita falha de autoimportação.
+        Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
         $signature = Get-AuthenticodeSignature -FilePath $installerPath
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'EnterpriseDB') {
             throw 'A assinatura Authenticode do instalador PostgreSQL não é válida ou não pertence à EnterpriseDB.'
