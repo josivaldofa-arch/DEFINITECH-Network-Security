@@ -224,17 +224,28 @@ try {
             $argumentLine = '--optionfile "' + $optionFile + '" --mode unattended --unattendedmodeui none'
             $process = Start-Process -FilePath $installerPath -ArgumentList $argumentLine -PassThru -NoNewWindow
             Write-ProgressLog "Instalador EDB iniciado (PID $($process.Id)); aguardando até 12 minutos..."
-            if (-not $process.WaitForExit(720000)) {
+            $waited = $process.WaitForExit(720000)
+            if (-not $waited) {
                 & taskkill.exe /PID $process.Id /T /F | Out-Null
                 Write-ProgressLog 'O instalador EDB excedeu o limite de 12 minutos e foi encerrado.'
                 throw 'O instalador EDB excedeu o limite de 12 minutos e foi encerrado.'
             }
-            if ($process.ExitCode -ne 0) { throw "O instalador EDB terminou com código $($process.ExitCode)." }
-            Write-ProgressLog "Instalador EDB finalizado com código $($process.ExitCode); validando serviço e cluster..."
+            $process.Refresh()
+            if (-not $process.HasExited) {
+                throw "Não foi possível confirmar o encerramento do instalador EDB (PID $($process.Id))."
+            }
+            $edbExitCode = $process.ExitCode
+            if ($null -eq $edbExitCode) {
+                throw "O processo EDB (PID $($process.Id)) terminou, mas não disponibilizou um código de saída."
+            }
+            if ([int]$edbExitCode -ne 0) {
+                throw "O instalador EDB terminou com código $edbExitCode."
+            }
+            Write-ProgressLog "Instalador EDB finalizado com código $edbExitCode; validando serviço e cluster..."
         } finally {
             Remove-Item -LiteralPath $optionFile -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath $downloadDir -Force -Recurse -ErrorAction SilentlyContinue
+            # Preserve bootstrap.log in the temporary directory for CI diagnostics and support.
         }
         $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
         if (-not $service) { throw "O instalador EDB terminou, mas o serviço $serviceName não foi criado." }
