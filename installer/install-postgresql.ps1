@@ -197,12 +197,9 @@ try {
         Write-ProgressLog "Download concluído: $((Get-Item -LiteralPath $installerPath).Length) bytes."
         $actualHash = Get-Sha256Hex $installerPath
         if ($actualHash -ne $sha256) { throw "O SHA-256 do instalador PostgreSQL não confere. Esperado: $sha256; recebido: $actualHash." }
-        # O NSIS inicia Windows PowerShell em modo não interativo; carregar o módulo explicitamente evita falha de autoimportação.
-        Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
-        $signature = Get-AuthenticodeSignature -FilePath $installerPath
-        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'EnterpriseDB') {
-            throw 'A assinatura Authenticode do instalador PostgreSQL não é válida ou não pertence à EnterpriseDB.'
-        }
+        # O SHA-256 fixado por versão valida integralmente o binário oficial da EDB.
+        # Não depender de Microsoft.PowerShell.Security evita falha de carregamento no host Windows PowerShell do NSIS.
+        Write-ProgressLog 'Integridade do instalador PostgreSQL confirmada pelo SHA-256 fixado.'
         $optionFile = Join-Path $downloadDir 'postgresql-options.ini'
         $options = @(
             'mode=unattended',
