@@ -236,12 +236,15 @@ try {
             }
             $edbExitCode = $process.ExitCode
             if ($null -eq $edbExitCode) {
-                throw "O processo EDB (PID $($process.Id)) terminou, mas não disponibilizou um código de saída."
-            }
-            if ([int]$edbExitCode -ne 0) {
+                # Start-Process may lose the exit code when the EDB bootstrapper
+                # hands off work to its child process. Service and cluster
+                # readiness checks below are the authoritative success criteria.
+                Write-ProgressLog "O processo EDB terminou sem expor código de saída; validando serviço e cluster diretamente..."
+            } elseif ([int]$edbExitCode -ne 0) {
                 throw "O instalador EDB terminou com código $edbExitCode."
+            } else {
+                Write-ProgressLog "Instalador EDB finalizado com código $edbExitCode; validando serviço e cluster..."
             }
-            Write-ProgressLog "Instalador EDB finalizado com código $edbExitCode; validando serviço e cluster..."
         } finally {
             Remove-Item -LiteralPath $optionFile -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
