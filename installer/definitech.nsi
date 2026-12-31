@@ -15,6 +15,14 @@ SetDateSave on
 !define PG_SERVICE_18 "DEFINITECHPostgreSQL18"
 Var DataRoot
 
+Function WriteInstallerLog
+  Exch $R8
+  FileOpen $R9 "$TEMP\DEFINITECH-NSIS-diagnostic.log" a
+  FileWrite $R9 "$R8$\r$\n"
+  FileClose $R9
+  Pop $R8
+FunctionEnd
+
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -39,6 +47,8 @@ Section "Instalar / reparar"
   SetOutPath "$PLUGINSDIR"
   File "install-postgresql.ps1"
   ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-postgresql.ps1" -ProgramDataRoot "$DataRoot\DEFINITECH\Network Security" -SkillDir "$INSTDIR\skills"' $0
+  Push "PostgreSQL bootstrap returned: $0"
+  Call WriteInstallerLog
   FileOpen $R9 "$DataRoot\DEFINITECH\Network Security\nsis-installer.log" a
   FileWrite $R9 "PostgreSQL bootstrap returned: $0.$\r$\n"
   FileClose $R9
@@ -66,6 +76,8 @@ Section "Instalar / reparar"
 
   nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "$\"$INSTDIR\artex.exe$\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "DEFINITECH Network Security"'
   Pop $0
+  Push "sc.exe create returned: $0"
+  Call WriteInstallerLog
   ${If} $0 != 0
     IfSilent service_create_failed
     MessageBox MB_ICONSTOP|MB_OK "Não foi possível registrar o serviço DEFINITECH Network Security."
@@ -84,14 +96,20 @@ Section "Instalar / reparar"
   pg18:
     nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_18}"'
     Pop $0
+    Push "PostgreSQL 18 dependency returned: $0"
+    Call WriteInstallerLog
     Goto dependency_done
   pg17:
     nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_17}"'
     Pop $0
+    Push "PostgreSQL 17 dependency returned: $0"
+    Call WriteInstallerLog
     Goto dependency_done
   pg15:
     nsExec::ExecToLog 'sc.exe config "${SERVICE}" depend= "${PG_SERVICE_15}"'
     Pop $0
+    Push "PostgreSQL 15 dependency returned: $0"
+    Call WriteInstallerLog
   dependency_done:
   ${If} $0 != 0
     IfSilent service_dependency_failed
@@ -108,6 +126,8 @@ Section "Instalar / reparar"
 
   nsExec::ExecToLog 'sc.exe start "${SERVICE}"'
   Pop $0
+  Push "Service start returned: $0"
+  Call WriteInstallerLog
   ${If} $0 != 0
     IfSilent service_start_failed
     MessageBox MB_ICONSTOP|MB_OK "Os componentes foram instalados, mas o serviço não iniciou. Verifique o PostgreSQL e os logs em ProgramData."
