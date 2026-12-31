@@ -217,34 +217,69 @@ jobs:
         shell: pwsh
         run: |
           $root = Join-Path $env:ProgramData "DEFINITECH\Network Security"
+          $appService = "DEFINITECHNetworkSecurity"
+          Write-Host "=== Current identity and groups ==="
+          whoami /all
+          Write-Host "=== Service configuration and runtime state ==="
+          & sc.exe qc $appService
+          & sc.exe queryex $appService
+          & sc.exe qfailure $appService
+          Get-CimInstance Win32_Service -Filter "Name='$appService'" -ErrorAction SilentlyContinue |
+            Select-Object Name, State, StartMode, StartName, PathName, ExitCode, ServiceSpecificExitCode, ProcessId |
+            Format-List
+          Write-Host "=== Repair diagnostic read access for this ephemeral CI runner ==="
+          if (Test-Path -LiteralPath $root) {
+            & takeown.exe /F $root /R /D Y
+            & icacls.exe $root /grant '*S-1-5-32-544:(OI)(CI)F' /T /C
+            & icacls.exe $root
+          } else {
+            Write-Host "ProgramData application directory was not created."
+          }
           $logs = @(
             (Join-Path $env:TEMP "DEFINITECH-NSIS-diagnostic.log"),
             (Join-Path $env:TEMP "DEFINITECH-PostgreSQL\bootstrap.log"),
+            (Join-Path $root "service.log"),
             (Join-Path $root "postgres-install.log"),
             (Join-Path $root "nsis-installer.log")
           )
-          foreach ($path in $logs) {
-            Write-Host "=== Diagnostic log: $path ==="
-            if (Test-Path -LiteralPath $path) {
+          foreach ($logPath in $logs) {
+            Write-Host "=== Diagnostic log: $logPath ==="
+            if (Test-Path -LiteralPath $logPath) {
               try {
-                Get-Content -LiteralPath $path -Tail 200 -ErrorAction Stop
+                Get-Content -LiteralPath $logPath -Tail 250 -ErrorAction Stop
               } catch {
-                Write-Host "Could not read log: $($_.Exception.Message)"
-                & icacls.exe $path
+                Write-Host "Could not read log after ACL adjustment: $($_.Exception.Message)"
+                & icacls.exe $logPath
               }
             } else {
               Write-Host "Log not created."
             }
           }
-          Write-Host "=== Current identity and groups ==="
-          whoami /groups
+          Write-Host "=== Windows Service Control Manager and application crash events (last 30 minutes) ==="
+          $since = (Get-Date).AddMinutes(-30)
+          try {
+            Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = $since } -ErrorAction Stop |
+              Where-Object { $_.Message -match 'DEFINITECHNetworkSecurity|DEFINITECH Network Security' } |
+              Select-Object -First 40 TimeCreated, Id, LevelDisplayName, Message |
+              Format-List
+          } catch {
+            Write-Host "No matching Service Control Manager events or event query unavailable: $($_.Exception.Message)"
+          }
+          foreach ($logName in @('Application')) {
+            try {
+              Get-WinEvent -FilterHashtable @{ LogName = $logName; StartTime = $since } -ErrorAction Stop |
+                Where-Object { $_.ProviderName -match 'Application Error|Windows Error Reporting|.NET Runtime' -or $_.Message -match 'artex.exe|DEFINITECHNetworkSecurity' } |
+                Select-Object -First 40 TimeCreated, ProviderName, Id, LevelDisplayName, Message |
+                Format-List
+            } catch {
+              Write-Host "Application event query unavailable: $($_.Exception.Message)"
+            }
+          }
           Write-Host "=== Relevant services ==="
           Get-Service -Name "DEFINITECH*" -ErrorAction SilentlyContinue | Format-Table -AutoSize
           Write-Host "=== Relevant processes ==="
-          Get-Process -Name "DEFINITECH-Network-Security-Setup","postgres","initdb","pg_ctl","powershell","postgresql-18.7-4-windows-x64","postgresql-17.12-4-windows-x64" -ErrorAction SilentlyContinue |
+          Get-Process -Name "artex","postgres","initdb","pg_ctl" -ErrorAction SilentlyContinue |
             Select-Object ProcessName, Id, CPU, StartTime | Format-Table -AutoSize
-          Get-CimInstance Win32_Process -Filter "Name='DEFINITECH-Network-Security-Setup.exe'" |
-            Select-Object ProcessId, ParentProcessId, CommandLine | Format-List
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
