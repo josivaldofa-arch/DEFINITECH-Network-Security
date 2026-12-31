@@ -74,7 +74,7 @@ Section "Instalar / reparar"
   CreateDirectory "$DataRoot\DEFINITECH\Network Security\logs"
   nsExec::ExecToLog 'icacls.exe "$DataRoot\DEFINITECH\Network Security" /inheritance:r /grant:r "*S-1-5-19:(OI)(CI)M" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C'
 
-  nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= "$\"$INSTDIR\artex.exe$\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "DEFINITECH Network Security"'
+  nsExec::ExecToLog 'sc.exe create "${SERVICE}" binPath= $\"$INSTDIR\artex.exe$\" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "DEFINITECH Network Security"'
   Pop $0
   Push "sc.exe create returned: $0"
   Call WriteInstallerLog
