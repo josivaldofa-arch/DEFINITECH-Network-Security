@@ -238,7 +238,7 @@ jobs:
           $logs = @(
             (Join-Path $env:TEMP "DEFINITECH-NSIS-diagnostic.log"),
             (Join-Path $env:TEMP "DEFINITECH-PostgreSQL\bootstrap.log"),
-            (Join-Path $root "service.log"),
+            (Join-Path $root "logs\service.log"),
             (Join-Path $root "postgres-install.log"),
             (Join-Path $root "nsis-installer.log")
           )
