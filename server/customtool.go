@@ -3,8 +3,10 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,18 +17,22 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
+	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/internal/toolguard"
+	"github.com/Autumn-27/artex/internal/sandbox"
 	"github.com/Autumn-27/artex/internal/httpidentity"
 	"github.com/Autumn-27/artex/internal/netguard"
-	"github.com/Autumn-27/artex/internal/sandbox"
-	"github.com/Autumn-27/artex/internal/toolguard"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 )
-
 // 本文件实现自定义工具执行器(docs/自定义工具设计.md)。system=false 的 tools 行按
 // kind 分派:command(渲染命令→复用 Bash 底层 run)、script(仅 Python;写临时文件、
 // stdin=参数 JSON + env TOOL_*、用配置的解释器)、http(原生请求+可设代理)。这些工具
@@ -257,6 +263,36 @@ func timeoutOr(ms, def int) time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
+
+var (
+	reservedCustomToolNamesOnce sync.Once
+	reservedCustomToolNames     map[string]struct{}
+)
+
+func isReservedCustomToolKey(key string) bool {
+	key = strings.ToLower(strings.TrimSpace(key))
+	if strings.HasPrefix(key, "mcp__") || strings.HasPrefix(key, "shell_") {
+		return true
+	}
+	reservedCustomToolNamesOnce.Do(func() {
+		reservedCustomToolNames = map[string]struct{}{
+			"webfetch": {}, "web_search": {}, "websearch": {}, "skill": {},
+			"askuserquestion": {}, "taskoutput": {}, "taskstop": {}, "tasklist": {},
+			"monitor": {}, "searchextratools": {}, "executeextratool": {},
+			"todowrite": {}, "todoread": {}, "enterplanmode": {}, "exitplanmode": {},
+			"plan": {}, "shell_open": {}, "shell_send": {}, "shell_close": {},
+		}
+		for _, tool := range actool.DefaultTools() {
+			reservedCustomToolNames[strings.ToLower(strings.TrimSpace(tool.Name()))] = struct{}{}
+		}
+		for _, seed := range agent.BuiltinToolSeeds() {
+			reservedCustomToolNames[strings.ToLower(strings.TrimSpace(seed.Key))] = struct{}{}
+		}
+	})
+	_, reserved := reservedCustomToolNames[key]
+	return reserved
+}
+
 // ---------- 通用工具构造 ----------
 
 // customTools builds CoreTools for every user-defined (system=false) tool row.
@@ -269,6 +305,10 @@ func (s *Server) customTools() ([]actool.CoreTool, error) {
 	}
 	out := make([]actool.CoreTool, 0, len(rows))
 	for _, t := range rows {
+		if isReservedCustomToolKey(t.Key) {
+			log.Printf("[custom-tools] reserved tool key %q ignored to prevent system tool shadowing", t.Key)
+			continue
+		}
 		if t.Kind == "shell" {
 			continue // shell hints are handled by ToolResolve → Bash description
 		}
@@ -301,13 +341,156 @@ func (s *Server) buildCustomTool(t *db.Tool) actool.CoreTool {
 			return actool.Errorf("未知自定义工具类型: " + kind), nil
 		}
 	}
-	return actool.Build(actool.Spec{
+	built := actool.Build(actool.Spec{
 		Name: key, Description: t.Description, Schema: schema,
 		Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision {
 			return permission.Allowed()
 		},
 		Run: run,
 	})
+	digest, summary, complete := customToolSecuritySnapshot(kind, execRaw)
+	return &customToolMetadata{CoreTool: built, digest: digest, summary: summary, complete: complete}
+}
+
+
+type customToolMetadata struct {
+	actool.CoreTool
+	digest   string
+	summary  string
+	complete bool
+}
+
+func (t *customToolMetadata) ToolSecurityMetadata() (string, string, bool, bool) {
+	return t.digest, t.summary, t.complete, true
+}
+
+const customToolApprovalSummaryLimit = 24 * 1024
+
+var customSecretAssignment = regexp.MustCompile(`(?i)((?:--)?\b(?:api[_-]?(?:key|token)|access[_-]?(?:key|token)|private[_-]?key|client[_-]?secret|refresh[_-]?token|session[_-]?token|key|token|secret|password|passphrase|authorization|cookie|credential)\b\s*(?:[:=]|\s)\s*(?:(?:bearer|basic)\s+)?)(?:"[^"]*"|'[^']*'|[^\s,}]+)`)
+
+func sensitiveCustomField(name string) bool {
+	name = strings.ToLower(name)
+	return strings.Contains(name, "authorization") ||
+		strings.Contains(name, "cookie") ||
+		strings.Contains(name, "token") ||
+		strings.Contains(name, "secret") ||
+		strings.Contains(name, "password") ||
+		strings.Contains(name, "api_key") ||
+		strings.Contains(name, "api-key") ||
+		strings.Contains(name, "apikey") ||
+		strings.Contains(name, "credential") ||
+		strings.Contains(name, "private_key") ||
+		strings.Contains(name, "private-key") ||
+		strings.Contains(name, "access_key") ||
+		strings.Contains(name, "access-key") ||
+		strings.Contains(name, "client_secret") ||
+		strings.Contains(name, "client-secret") ||
+		name == "key" ||
+		strings.HasSuffix(name, "_key") ||
+		strings.HasSuffix(name, "-key")
+}
+
+func redactCustomSecrets(value string) string {
+	return customSecretAssignment.ReplaceAllString(value, `${1}"[REDACTED]"`)
+}
+
+func redactedBodySummary(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return fmt.Sprintf("[REDACTED; SHA-256 %s; %d bytes]", hex.EncodeToString(sum[:]), len(body))
+}
+
+func redactCustomURL(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return redactCustomSecrets(raw)
+	}
+	if u.User != nil {
+		u.User = url.User("[REDACTED]")
+	}
+	query := u.Query()
+	for key := range query {
+		query.Set(key, "[REDACTED]")
+	}
+	u.RawQuery = query.Encode()
+	return redactCustomSecrets(u.String())
+}
+
+// customToolSecuritySnapshot hashes the complete canonical execution definition
+// while exposing a redacted, bounded summary to the human approval screen.
+func customToolSecuritySnapshot(kind string, execRaw json.RawMessage) (string, string, bool) {
+	if len(execRaw) == 0 {
+		return "", "Definição de execução vazia", false
+	}
+	var value any
+	if err := json.Unmarshal(execRaw, &value); err != nil {
+		return "", "Definição de execução JSON inválida", false
+	}
+	canonical, err := json.Marshal(value)
+	if err != nil {
+		return "", "Não foi possível canonicalizar a definição de execução", false
+	}
+	sum := sha256.Sum256(canonical)
+	digest := hex.EncodeToString(sum[:])
+
+	var summary string
+	switch kind {
+	case "command":
+		var spec commandExec
+		if err := json.Unmarshal(execRaw, &spec); err != nil || strings.TrimSpace(spec.Command) == "" {
+			return digest, "Definição command incompleta", false
+		}
+		summary = fmt.Sprintf("Tipo: command\nComando: %s\nTimeout: %d ms", redactCustomSecrets(spec.Command), spec.TimeoutMs)
+	case "script":
+		var spec scriptExec
+		if err := json.Unmarshal(execRaw, &spec); err != nil || strings.TrimSpace(spec.Code) == "" {
+			return digest, "Definição script incompleta", false
+		}
+		summary = fmt.Sprintf("Tipo: script\nTimeout: %d ms\nCódigo:\n%s", spec.TimeoutMs, redactCustomSecrets(spec.Code))
+	case "http":
+		var spec httpExec
+		if err := json.Unmarshal(execRaw, &spec); err != nil || strings.TrimSpace(spec.URL) == "" {
+			return digest, "Definição HTTP incompleta", false
+		}
+		method := strings.ToUpper(strings.TrimSpace(spec.Method))
+		if method == "" {
+			method = "GET"
+		}
+		keys := make([]string, 0, len(spec.Headers))
+		for key := range spec.Headers {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		headers := make([]string, 0, len(keys))
+		for _, key := range keys {
+			headers = append(headers, key+": [REDACTED]")
+		}
+		summary = fmt.Sprintf("Tipo: HTTP\nMétodo: %s\nURL: %s\nHeaders:\n%s\nBody:\n%s\nTimeout: %d ms\nProxy: %s\nUsar proxy de gravação: %t",
+			method, redactCustomURL(spec.URL), strings.Join(headers, "\n"), redactedBodySummary(spec.Body),
+			spec.TimeoutMs, redactCustomURL(spec.Proxy), spec.UseRecordingProxy)
+	default:
+		return digest, fmt.Sprintf("Tipo de ferramenta não suportado para aprovação: %s", kind), false
+	}
+	var fullConfig any
+	if err := json.Unmarshal(execRaw, &fullConfig); err != nil {
+		return digest, "Definição de execução JSON inválida", false
+	}
+	fullSummary, err := json.MarshalIndent(redactMCPConfigValue(fullConfig, ""), "", "  ")
+	if err != nil {
+		return digest, "Não foi possível apresentar a definição completa", false
+	}
+	summary += "\n\nDefinição completa (valores sensíveis redigidos):\n" + string(fullSummary)
+	if len(summary) > customToolApprovalSummaryLimit {
+		summary = summary[:customToolApprovalSummaryLimit]
+		for !utf8.ValidString(summary) {
+			summary = summary[:len(summary)-1]
+		}
+		summary += "\n...[resumo truncado; execução bloqueada]"
+		return digest, summary, false
+	}
+	return digest, summary, true
 }
 
 // hasSchemaProps reports whether raw is a JSON-Schema object with ≥1 property.

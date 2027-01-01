@@ -21,6 +21,47 @@ const (
 	outputLimit  = 64 * 1024
 )
 
+
+type ToolSecurityMetadata struct {
+	Digest   string
+	Summary  string
+	Complete bool
+}
+
+type actionContextKey struct{}
+
+func WithActionContext(ctx context.Context, action db.InterceptActionContext) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, actionContextKey{}, action)
+}
+
+func ActionContextFromContext(ctx context.Context) (db.InterceptActionContext, bool) {
+	if ctx == nil {
+		return db.InterceptActionContext{}, false
+	}
+	action, ok := ctx.Value(actionContextKey{}).(db.InterceptActionContext)
+	return action, ok
+}
+
+type toolSecurityMetadataContextKey struct{}
+
+func WithToolSecurityMetadata(ctx context.Context, metadata ToolSecurityMetadata) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, toolSecurityMetadataContextKey{}, metadata)
+}
+
+func ToolSecurityMetadataFromContext(ctx context.Context) (ToolSecurityMetadata, bool) {
+	if ctx == nil {
+		return ToolSecurityMetadata{}, false
+	}
+	metadata, ok := ctx.Value(toolSecurityMetadataContextKey{}).(ToolSecurityMetadata)
+	return metadata, ok
+}
+
 type traceKey struct{}
 type callKey struct{}
 type completion func(status, output string, truncated bool)
@@ -86,14 +127,30 @@ func (t *Trace) Start(id, tool string, input []byte) {
 
 // WithCall claims the event before model review starts, so subsequent tools
 // cannot change this approval's context while the judge is running.
+type originalToolInputKey struct{}
+
+// WithOriginalToolInput preserves the model-emitted bytes when a pre-tool hook
+// normalizes arguments (for example, applying schema defaults) before approval.
+func WithOriginalToolInput(ctx context.Context, input []byte) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, originalToolInputKey{}, append([]byte(nil), input...))
+}
+
 func WithCall(ctx context.Context, tool string, input []byte) context.Context {
+	correlationInput := input
+	if original, ok := ctx.Value(originalToolInputKey{}).([]byte); ok {
+		correlationInput = original
+	}
 	t, _ := ctx.Value(traceKey{}).(*Trace)
 	a := db.InterceptAudit{Correlation: "unavailable", InputDigest: digestInput(input), CapturedAt: time.Now().UTC()}
 	if t != nil {
 		t.mu.Lock()
 		var candidates []*tracedCall
+		correlationDigest := digestInput(correlationInput)
 		for _, c := range t.calls {
-			if !c.claimed && c.key == tool+":"+a.InputDigest {
+			if !c.claimed && c.key == tool+":"+correlationDigest {
 				candidates = append(candidates, c)
 			}
 		}
@@ -111,6 +168,9 @@ func WithCall(ctx context.Context, tool string, input []byte) context.Context {
 		}
 		t.mu.Unlock()
 	}
+	// The approval/audit digest represents the effective arguments delivered to
+	// CoreTool.Call, while ToolUseID correlation remains tied to the model's input.
+	a.InputDigest = digestInput(input)
 	return context.WithValue(ctx, callKey{}, a)
 }
 
@@ -152,7 +212,7 @@ func (t *Trace) Finish() {
 	}
 }
 
-func auditFor(ctx context.Context, dec Decision, input []byte, status string) *db.InterceptAudit {
+func auditFor(ctx context.Context, dec Decision, convID int64, toolName string, input []byte, status string) *db.InterceptAudit {
 	a, ok := ctx.Value(callKey{}).(db.InterceptAudit)
 	if !ok {
 		a = db.InterceptAudit{Correlation: "unavailable", InputDigest: digestInput(input), CapturedAt: time.Now().UTC()}
@@ -162,6 +222,15 @@ func auditFor(ctx context.Context, dec Decision, input []byte, status string) *d
 	a.ModelInput, a.ModelInputDigest = dec.ModelInput, dec.ModelInputDigest
 	a.RuleName, a.ConfigDigest, a.ProfileID = dec.RuleName, dec.ConfigDigest, dec.ProfileID
 	a.ExecutionStatus = "not_started"
+	taskID, agentName := taskInfoFromCtx(ctx)
+	a.InputDigest = digestInput(input)
+	if metadata, ok := ToolSecurityMetadataFromContext(ctx); ok {
+		a.ToolConfigDigest = metadata.Digest
+		a.ToolConfigSummary = metadata.Summary
+	}
+	actionContext, _ := ActionContextFromContext(ctx)
+	a.ActionContext = &actionContext
+	a.ActionDigest = digestAction(convID, taskID, agentName, toolName, a.RunID, a.ToolUseID, a.ToolConfigDigest, actionContext, a.InputDigest)
 	if status == "allowed" {
 		a.EffectiveAction, a.ExecutionStatus = "allow", "awaiting_result"
 		if a.Correlation != "exact" {
@@ -189,7 +258,26 @@ func (i *Interceptor) bindResult(ctx context.Context, id int64, audit *db.Interc
 	})
 }
 
+func digestAction(convID int64, taskID, agentName, toolName, runID, toolUseID, toolConfigDigest string, actionContext db.InterceptActionContext, inputDigest string) string {
+	payload, _ := json.Marshal(struct {
+		ConversationID int64  `json:"conversation_id"`
+		TaskID         string `json:"task_id"`
+		AgentName      string `json:"agent_name"`
+		ToolName       string `json:"tool_name"`
+		RunID          string `json:"run_id"`
+		ToolUseID        string                    `json:"tool_use_id"`
+		ToolConfigDigest string                    `json:"tool_config_digest"`
+		ActionContext    db.InterceptActionContext `json:"action_context"`
+		InputDigest      string                    `json:"input_digest"`
+	}{convID, taskID, agentName, toolName, runID, toolUseID, toolConfigDigest, actionContext, inputDigest})
+	h := sha256.Sum256(payload)
+	return hex.EncodeToString(h[:])
+}
+
 func digestInput(input []byte) string {
+	if len(input) == 0 {
+		input = []byte("{}")
+	}
 	var value any
 	d := json.NewDecoder(bytes.NewReader(input))
 	d.UseNumber()

@@ -238,3 +238,18 @@ func (s *cgroupScope) Cleanup() {
 		time.Sleep(time.Duration(i+1) * 15 * time.Millisecond)
 	}
 }
+
+func (s *cgroupScope) PeakMemoryBytes() int64 {
+	if s == nil || s.dir == "" {
+		return 0
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, "memory.peak"))
+	if err != nil {
+		return 0
+	}
+	peak, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil || peak < 0 {
+		return 0
+	}
+	return peak
+}

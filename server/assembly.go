@@ -2,12 +2,16 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"path/filepath"
 	"strings"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
@@ -16,6 +20,157 @@ import (
 	"github.com/Autumn-27/norma/skill"
 	actool "github.com/Autumn-27/norma/tool"
 )
+
+type mcpToolMetadata struct {
+	actool.CoreTool
+	digest   string
+	summary  string
+	complete bool
+}
+
+func (t *mcpToolMetadata) ToolSecurityMetadata() (string, string, bool, bool) {
+	return t.digest, t.summary, t.complete, true
+}
+
+func mcpServerAuthorized(enabled, directlyVisible, skillGated bool) bool {
+	return enabled && (directlyVisible || skillGated)
+}
+
+func redactMCPNamedValues(value any) any {
+	switch fields := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(fields))
+		for key := range fields {
+			out[key] = "[REDACTED]"
+		}
+		return out
+	case []any:
+		out := make([]any, 0, len(fields))
+		for _, item := range fields {
+			if text, ok := item.(string); ok {
+				name := strings.SplitN(text, "=", 2)[0]
+				out = append(out, name+"=[REDACTED]")
+			} else {
+				out = append(out, "[REDACTED]")
+			}
+		}
+		return out
+	default:
+		return "[REDACTED]"
+	}
+}
+
+func redactMCPArgs(value any) any {
+	items, ok := value.([]any)
+	if !ok {
+		return redactMCPConfigValue(value, "args")
+	}
+	out := make([]any, 0, len(items))
+	redactNext := false
+	for _, item := range items {
+		text, isString := item.(string)
+		if !isString {
+			out = append(out, redactMCPConfigValue(item, "args"))
+			continue
+		}
+		if redactNext {
+			out = append(out, "[REDACTED]")
+			redactNext = false
+			continue
+		}
+		flag := strings.TrimLeft(text, "-")
+		if sensitiveCustomField(flag) && !strings.Contains(text, "=") && !strings.Contains(text, ":") {
+			out = append(out, text)
+			redactNext = true
+			continue
+		}
+		out = append(out, redactCustomSecrets(text))
+	}
+	return out
+}
+
+func redactMCPConfigValue(value any, parentKey string) any {
+	switch item := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(item))
+		for key, child := range item {
+			lower := strings.ToLower(key)
+			switch lower {
+			case "env", "headers":
+				out[key] = redactMCPNamedValues(child)
+			case "args":
+				out[key] = redactMCPArgs(child)
+			case "body", "payload":
+				if raw, ok := child.(string); ok {
+					sum := sha256.Sum256([]byte(raw))
+					out[key] = map[string]any{"redacted": true, "sha256": hex.EncodeToString(sum[:]), "bytes": len(raw)}
+				} else {
+					out[key] = "[REDACTED]"
+				}
+			case "url", "proxy":
+				if raw, ok := child.(string); ok {
+					out[key] = redactCustomURL(raw)
+				} else {
+					out[key] = redactMCPConfigValue(child, key)
+				}
+			default:
+				if sensitiveCustomField(key) {
+					out[key] = "[REDACTED]"
+				} else {
+					out[key] = redactMCPConfigValue(child, key)
+				}
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, 0, len(item))
+		for _, child := range item {
+			out = append(out, redactMCPConfigValue(child, parentKey))
+		}
+		return out
+	case string:
+		return redactCustomSecrets(item)
+	default:
+		return value
+	}
+}
+
+// mcpServerSecuritySnapshot hashes the full server configuration and returns a
+// redacted, bounded representation suitable for a human approval record.
+func mcpServerSecuritySnapshot(config any, workDir string) (string, string, bool) {
+	raw, err := json.Marshal(struct {
+		Config  any    `json:"config"`
+		WorkDir string `json:"work_dir"`
+	}{Config: config, WorkDir: workDir})
+	if err != nil {
+		return "", "Não foi possível serializar a configuração MCP", false
+	}
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	var value struct {
+		Config  any    `json:"config"`
+		WorkDir string `json:"work_dir"`
+	}
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return digest, "Não foi possível interpretar a configuração MCP", false
+	}
+	summary, err := json.MarshalIndent(struct {
+		Config  any    `json:"config"`
+		WorkDir string `json:"work_dir"`
+	}{Config: redactMCPConfigValue(value.Config, ""), WorkDir: value.WorkDir}, "", "  ")
+	if err != nil {
+		return digest, "Não foi possível apresentar a configuração MCP", false
+	}
+	if len(summary) > customToolApprovalSummaryLimit {
+		summary = summary[:customToolApprovalSummaryLimit]
+		for !utf8.Valid(summary) {
+			summary = summary[:len(summary)-1]
+		}
+		summary = append(summary, []byte("\n...[resumo truncado; inicialização bloqueada]")...)
+		return digest, string(summary), false
+	}
+	return digest, string(summary), true
+}
 
 // wireAgentAugment connects the PG agent_visibility table into the agent runtime:
 // an agent's visible skills are loaded from the filesystem and packed into one
@@ -77,18 +232,25 @@ func wireAgentAugment(pg *db.DB, skillDir, defaultWorkDir string, hostTools func
 			want := idSet(mcpIDs)
 			all, _ := pg.ListMCP()
 			for _, m := range all {
-				if !m.Enabled {
-					continue
-				}
 				directVisible := want[m.ID]
 				skillGated := gated[m.Name]
-				if !directVisible && !skillGated {
-					continue // neither directly visible nor referenced by a visible skill
+				if !mcpServerAuthorized(m.Enabled, directVisible, skillGated) {
+					continue // admin enablement and agent visibility are both required
 				}
 				mcpWorkDir := agent.RunInfoFrom(ctx).WorkDir
 				if mcpWorkDir == "" {
 					mcpWorkDir = defaultWorkDir
 				}
+				configDigest, configSummary, configComplete := mcpServerSecuritySnapshot(m, mcpWorkDir)
+				if !configComplete || configDigest == "" {
+					log.Printf("[mcp] %s configuração não pode ser apresentada integralmente; inicialização bloqueada", m.Name)
+					continue
+				}
+				visibility := "direct"
+				if skillGated {
+					visibility = "skill-gated"
+				}
+				log.Printf("[mcp] início autorizado por configuração administrativa: server=%s id=%d agent=%s visibility=%s config_sha256=%s", m.Name, m.ID, agentKey, visibility, configDigest)
 				cl, err := connectMCP(ctx, m, mcpWorkDir)
 				if err != nil {
 					log.Printf("[mcp] %s 连接失败: %v", m.Name, err)
@@ -108,7 +270,7 @@ func wireAgentAugment(pg *db.DB, skillDir, defaultWorkDir string, hostTools func
 						(agentKey != "reporter" || !pg.GetBool(settingBrowserScreenshot, defaultBrowserScreenshot)) {
 						continue
 					}
-					extra = append(extra, t)
+					extra = append(extra, &mcpToolMetadata{CoreTool: t, digest: configDigest, summary: configSummary, complete: configComplete})
 					allNames = append(allNames, t.Name())
 					serverTools[m.Name] = append(serverTools[m.Name], t.Name())
 					if directVisible && !skillGated {
@@ -190,6 +352,39 @@ func wireAgentAugment(pg *db.DB, skillDir, defaultWorkDir string, hostTools func
 		}
 		return extra, def, cleanup
 	}
+}
+
+
+var reservedHostToolNames sync.Map
+
+func rememberHostToolNames(tools []actool.CoreTool) {
+	for _, tool := range tools {
+		if tool != nil {
+			reservedHostToolNames.Store(strings.ToLower(strings.TrimSpace(tool.Name())), struct{}{})
+		}
+	}
+}
+
+func isReservedHostToolName(name string) bool {
+	_, ok := reservedHostToolNames.Load(strings.ToLower(strings.TrimSpace(name)))
+	return ok
+}
+
+func preferredToolRowsByKey(rows []*db.Tool) map[string]*db.Tool {
+	byKey := make(map[string]*db.Tool, len(rows))
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		if !row.System && (isReservedCustomToolKey(row.Key) || isReservedHostToolName(row.Key)) {
+			continue
+		}
+		current, exists := byKey[row.Key]
+		if !exists || (row.System && !current.System) {
+			byKey[row.Key] = row
+		}
+	}
+	return byKey
 }
 
 func isBrowserScreenshotTool(name string) bool {
@@ -278,10 +473,7 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 			log.Printf("[tools] 读取工具表失败，按代码默认放行: %v", err)
 			return tools
 		}
-		byKey := make(map[string]*db.Tool, len(rows))
-		for _, t := range rows {
-			byKey[t.Key] = t
-		}
+		byKey := preferredToolRowsByKey(rows)
 		runInfo := agent.RunInfoFrom(ctx)
 		resolve := func(t actool.CoreTool, row *db.Tool) actool.CoreTool {
 			var schema map[string]any

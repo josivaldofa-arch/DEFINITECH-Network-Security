@@ -731,6 +731,30 @@ export function ApprovalDetail({
                     {ui("screen.be389dfbe3fa68")}
                     {audit.input_digest}
                   </div>
+                  {audit.action_digest ? (
+                    <div>
+                      Action SHA-256: {audit.action_digest}
+                    </div>
+                  ) : null}
+                  {audit.tool_config_digest ? (
+                    <div>
+                      Tool config SHA-256: {audit.tool_config_digest}
+                    </div>
+                  ) : null}
+                  {audit.tool_config_summary ? (
+                    <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 text-xs">
+                      {audit.tool_config_summary}
+                    </pre>
+                  ) : null}
+                  {audit.action_context ? (
+                    <div className="space-y-1 text-xs text-muted-foreground">
+                      {audit.action_context.task_id ? <div>Tarefa: {audit.action_context.task_id}</div> : null}
+                      {audit.action_context.exploration_id ? <div>Exploração: {audit.action_context.exploration_id}</div> : null}
+                      {audit.action_context.intent_id ? <div>Intenção: {audit.action_context.intent_id}</div> : null}
+                      {audit.action_context.session_id ? <div>Sessão: {audit.action_context.session_id}</div> : null}
+                      {audit.action_context.work_dir ? <div>Diretório: {audit.action_context.work_dir}</div> : null}
+                    </div>
+                  ) : null}
                   <div>
                     {ui("screen.dca3524c282048")}
                     {audit.config_digest || ui("screen.7450cc5b16e245")}

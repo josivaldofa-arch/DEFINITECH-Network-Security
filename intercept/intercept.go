@@ -669,11 +669,85 @@ func defaultMessage(action, name string) string {
 // (status='pending') is unaffected, so it still shows only asks awaiting a decision.
 func (i *Interceptor) Log(ctx context.Context, convID int64, dec Decision, toolName string, input []byte, status string) {
 	taskID, agentName := taskInfoFromCtx(ctx)
-	audit := auditFor(ctx, dec, input, status)
+	audit := auditFor(ctx, dec, convID, toolName, input, status)
 	id, err := i.db.CreateDecidedIntercept(dec.RuleID, convID, taskID, agentName, toolName, input, status, dec.Message, audit)
 	if err == nil {
 		i.bindResult(ctx, id, audit)
 	}
+}
+
+
+func optionalInt64Matches(value *int64, expected int64) bool {
+	if expected == 0 {
+		return value == nil || *value == 0
+	}
+	return value != nil && *value == expected
+}
+
+func optionalStringMatches(value *string, expected string) bool {
+	if expected == "" {
+		return value == nil || *value == ""
+	}
+	return value != nil && *value == expected
+}
+
+// approvalMatches verifies that the row approved by a human is still the exact
+// tool call that is waiting to execute. A missing/ambiguous SDK correlation is
+// deliberately rejected rather than guessed.
+func actionContextValue(action *db.InterceptActionContext) db.InterceptActionContext {
+	if action == nil {
+		return db.InterceptActionContext{}
+	}
+	return *action
+}
+
+func approvalMatches(detail *db.InterceptDetail, expected *db.InterceptAudit, convID int64, taskID, agentName, toolName string, input []byte) bool {
+	if detail == nil || expected == nil || detail.Audit == nil {
+		return false
+	}
+	if detail.Status != "allowed" || detail.DecisionSource != "manual" {
+		return false
+	}
+	if expected.Correlation != "exact" || expected.ToolUseID == "" {
+		return false
+	}
+	if detail.ToolName != toolName || detail.AgentName != agentName {
+		return false
+	}
+	if !optionalInt64Matches(detail.ConversationID, convID) || !optionalStringMatches(detail.TaskID, taskID) {
+		return false
+	}
+	inputDigest := digestInput(input)
+	if expected.InputDigest == "" || expected.InputDigest != inputDigest || digestInput(detail.ToolInput) != inputDigest {
+		return false
+	}
+	actionDigest := digestAction(convID, taskID, agentName, toolName, expected.RunID, expected.ToolUseID, expected.ToolConfigDigest, actionContextValue(expected.ActionContext), inputDigest)
+	if expected.ActionDigest == "" || expected.ActionDigest != actionDigest {
+		return false
+	}
+	return detail.Audit.ActionDigest == expected.ActionDigest &&
+		detail.Audit.InputDigest == inputDigest &&
+		detail.Audit.ToolConfigDigest == expected.ToolConfigDigest &&
+		detail.Audit.ToolConfigSummary == expected.ToolConfigSummary &&
+		actionContextValue(detail.Audit.ActionContext) == actionContextValue(expected.ActionContext) &&
+		detail.Audit.Correlation == "exact" &&
+		detail.Audit.RunID == expected.RunID &&
+		detail.Audit.ToolUseID == expected.ToolUseID
+}
+
+func (i *Interceptor) approvedCallMatches(pendingID int64, expected *db.InterceptAudit, convID int64, taskID, agentName, toolName string, input []byte) bool {
+	if expected == nil {
+		return false
+	}
+	detail, err := i.db.GetInterceptDetail(pendingID)
+	if err != nil || detail == nil {
+		return false
+	}
+	if approvalMatches(detail, expected, convID, taskID, agentName, toolName, input) {
+		return true
+	}
+	_ = i.db.MarkInterceptNotExecuted(pendingID, expected.ActionDigest, "审批记录与实际工具调用不一致或无法唯一关联，执行已阻止")
+	return false
 }
 
 // HandleAsk creates a pending approval record and blocks until the user decides
@@ -689,7 +763,7 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 	taskID, agentName := taskInfoFromCtx(ctx)
 	taskEmit := taskEmitFromCtx(ctx)
 
-	audit := auditFor(ctx, dec, input, "pending")
+	audit := auditFor(ctx, dec, convID, toolName, input, "pending")
 	pendingID, err := i.db.CreateInterceptPending(ruleID, convID, taskID, agentName, toolName, input, dec.Message, audit)
 	if err != nil {
 		return false
@@ -702,7 +776,10 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 	// registered. Re-read after registration so that decision cannot be lost;
 	// later decisions will be delivered through ch.
 	if saved, err := i.db.GetInterceptDetail(pendingID); err == nil && saved != nil && saved.Status != "pending" {
-		return saved.Status == "allowed" || (saved.Audit != nil && saved.Audit.EffectiveAction == "allow")
+		if saved.Status == "allowed" {
+			return i.approvedCallMatches(pendingID, audit, convID, taskID, agentName, toolName, input)
+		}
+		return saved.Status == "timeout" && saved.Audit != nil && saved.Audit.EffectiveAction == "allow"
 	}
 
 	detail, _ := json.Marshal(map[string]any{
@@ -729,7 +806,10 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		// No timeout: wait indefinitely until user decides or worker stops.
 		select {
 		case allowed := <-ch:
-			return allowed
+			if !allowed {
+				return false
+			}
+			return i.approvedCallMatches(pendingID, audit, convID, taskID, agentName, toolName, input)
 		case <-ctx.Done():
 			_, _ = i.db.ResolveIntercept(pendingID, "denied", "deny", "工作已取消")
 			_ = i.db.CompleteIntercept(pendingID, audit.RunID, audit.ToolUseID, "not_executed", "执行前工作已取消", false)
@@ -745,7 +825,10 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 	defer timer.Stop()
 	select {
 	case allowed := <-ch:
-		return allowed
+		if !allowed {
+			return false
+		}
+		return i.approvedCallMatches(pendingID, audit, convID, taskID, agentName, toolName, input)
 	case <-timer.C:
 		allowed := dec.TimeoutAction == "allow"
 		action := "deny"
@@ -758,7 +841,13 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		}
 		if !resolved {
 			detail, err := i.db.GetInterceptDetail(pendingID)
-			return err == nil && detail != nil && (detail.Status == "allowed" || (detail.Audit != nil && detail.Audit.EffectiveAction == "allow"))
+			if err != nil || detail == nil {
+				return false
+			}
+			if detail.Status == "allowed" {
+				return i.approvedCallMatches(pendingID, audit, convID, taskID, agentName, toolName, input)
+			}
+			return detail.Status == "timeout" && detail.Audit != nil && detail.Audit.EffectiveAction == "allow"
 		}
 		return allowed
 	case <-ctx.Done():

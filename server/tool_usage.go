@@ -26,6 +26,14 @@ type meteredTool struct {
 	ri       agent.RunInfo
 }
 
+func (m *meteredTool) ToolSecurityMetadata() (string, string, bool, bool) {
+	provider, ok := m.CoreTool.(agent.ToolSecurityMetadataProvider)
+	if !ok {
+		return "", "", false, false
+	}
+	return provider.ToolSecurityMetadata()
+}
+
 func meterTool(t actool.CoreTool, recorder toolUsageRecorder, toolKey, agentKey string, ri agent.RunInfo) actool.CoreTool {
 	if recorder == nil {
 		return t

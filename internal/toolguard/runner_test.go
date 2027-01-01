@@ -32,11 +32,30 @@ func TestGuardChild(t *testing.T) {
 		fmt.Println("allocated")
 		time.Sleep(10 * time.Second)
 		runtime.KeepAlive(b)
+	case "memory-large":
+		b := make([]byte, 128<<20)
+		for i := 0; i < len(b); i += os.Getpagesize() {
+			b[i] = 1
+		}
+		fmt.Println("allocated")
+		time.Sleep(10 * time.Second)
+		runtime.KeepAlive(b)
 	case "output":
 		fmt.Fprint(os.Stdout, "stdout")
 		fmt.Fprint(os.Stderr, "stderr")
 		os.Exit(7)
 	case "sleep":
+		time.Sleep(10 * time.Second)
+	case "spawn":
+		child := exec.Command(os.Args[0], "-test.run=^TestGuardChild$")
+		child.Env = append(os.Environ(), "ARTEX_TEST_GUARD_CHILD=sleep")
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(os.Getenv("ARTEX_TEST_CHILD_PID_FILE"), []byte(fmt.Sprint(child.Process.Pid)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("child started")
 		time.Sleep(10 * time.Second)
 	}
 }

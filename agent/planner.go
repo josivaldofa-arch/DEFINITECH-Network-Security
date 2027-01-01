@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/guard"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/internal/sandbox"
 	"github.com/Autumn-27/artex/internal/toolguard"
@@ -38,6 +39,7 @@ type Planner struct {
 	proxyAddrFn       func() string
 	proxyCACert       string        // recording proxy's CA cert path (HTTPS verify)
 	webSearch         WebSearchOpts // web_search tool backend selection (off by default)
+	guard             *guard.Guard
 	workDir           string        // shared work dir (surfaced in prompt as artifact-output target)
 	injectConstraints func() bool   // resolver: inject task operation constraints into system prompt? (nil = yes)
 	nonStreamingFn    func() bool   // resolver: use non-streaming (Complete) path? (nil = streaming)
@@ -100,6 +102,9 @@ func (p *Planner) SetProxyProvider(fn func() string) { p.proxyAddrFn = fn }
 
 // SetWebSearch selects the web_search backend for the planner (off by default).
 func (p *Planner) SetWebSearch(o WebSearchOpts) { p.webSearch = o }
+
+// SetGuard attaches the mandatory task security boundary to every planner round.
+func (p *Planner) SetGuard(g *guard.Guard) { p.guard = g }
 
 // SetConstraintInject wires a resolver deciding whether this task's operation
 // constraints get injected into the planner system prompt. Read per round so the
@@ -359,6 +364,20 @@ func plannerSystem(goal, dataDir, workDir string) string {
 // for time/heartbeat wakes). They are spelled out at the top of the prompt so the
 // planner looks first at the actual change (which intent, its output/finding).
 func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, goal string, triggers []TriggerEvent, emit func(db.Activity)) (met bool, reason string, err error) {
+	taskKey := ""
+	if taskID > 0 {
+		taskKey = strconv.FormatInt(taskID, 10)
+	}
+	taskEmit := func(a db.Activity) {
+		if emit != nil {
+			a.Worker = "planner"
+			emit(a)
+		}
+	}
+	ctx = intercept.WithTaskContext(ctx, taskKey, "planner", taskEmit)
+	if p.guard != nil {
+		ctx = WithSessionHooks(ctx, p.guard.Hooks())
+	}
 	// cold-digest §2.3/§7: advance this task's planner-round counter, maintain the
 	// cold_since_round stamps, and (if a threshold is hit) kick off background
 	// compaction. Synchronous part is cheap (a few queries); the LLM compaction

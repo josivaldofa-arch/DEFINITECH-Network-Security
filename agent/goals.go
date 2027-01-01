@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"strconv"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/llm"
 	acperm "github.com/Autumn-27/norma/permission"
@@ -141,6 +143,17 @@ func DecomposeGoals(ctx context.Context, prov llm.Provider, dataDir, goalText, d
 // letting the caller own provider selection/failover. maxTokens is the profile's
 // per-reply output cap (0 = send none).
 func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir, goalText, desc string, as *db.AssetStore, ts *db.ExplorationStore, taskID int64, nonStreaming bool, maxTokens int, emit func(db.Activity)) []GoalSpec {
+	taskKey := ""
+	if taskID > 0 {
+		taskKey = strconv.FormatInt(taskID, 10)
+	}
+	taskEmit := func(a db.Activity) {
+		if emit != nil {
+			a.Worker = "planner"
+			emit(a)
+		}
+	}
+	ctx = intercept.WithTaskContext(ctx, taskKey, "goals", taskEmit)
 	if prov == nil {
 		return nil
 	}

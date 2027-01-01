@@ -1690,6 +1690,17 @@ export interface InterceptAudit {
   tool_use_id?: string;
   correlation: "exact" | "ambiguous" | "unavailable";
   input_digest: string;
+  action_digest?: string;
+  tool_config_digest?: string;
+  tool_config_summary?: string;
+  action_context?: {
+    task_id?: number;
+    exploration_id?: number;
+    intent_id?: number;
+    session_id?: string;
+    work_dir?: string;
+    tmp_dir?: string;
+  };
   user_message: string;
   user_truncated?: boolean;
   context:
@@ -1798,7 +1809,7 @@ export interface UpdateCheck {
   /** 当前运行的版本；开发构建为 "dev" 或 git describe 的带后缀形式。 */
   current: string;
   /** 运行形态。docker 下换装只作用于容器可写层，重建容器会退回镜像版本。 */
-  mode: "docker" | "binary";
+  mode: "docker" | "binary" | "installer";
   os: string;
   /** Docker 部署时从 .env 传入的 ARTEX_TAG（可能为空、latest 或固定版本号）。 */
   deploy_tag?: string;

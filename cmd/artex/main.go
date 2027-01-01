@@ -55,35 +55,64 @@ func main() {
 	if code, handled := dockerproxy.HandleCLI(os.Args[1:]); handled {
 		os.Exit(code)
 	}
+	if handled, code := runWindowsService(); handled {
+		os.Exit(code)
+	}
 	os.Exit(run())
 }
 
 func run() int {
+	defaultAddr := ":8787"
+	if runtime.GOOS == "windows" {
+		defaultAddr = "127.0.0.1:8787"
+	}
 	var (
-		addr    = flag.String("addr", ":8787", "HTTP listen address")
-		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), "data directory for SQLite stores (default: data/ next to the executable)")
+		addr    = flag.String("addr", defaultAddr, "HTTP listen address")
+		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), "data directory")
 		proxy   = flag.String("proxy", "127.0.0.1:8788", "traffic recording proxy address (empty to disable)")
 	)
 	flag.Parse()
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runWithContext(sigCtx, *addr, *dataDir, *proxy)
+}
+
+func runWithContext(sigCtx context.Context, addr, dataDir, proxy string) int {
 
 	// hand the build version to the server package so GET /api/health can report it
 	// to the frontend top bar.
 	server.BuildVersion = version
 
-	printBanner(*addr)
+	printBanner(addr)
 
-	// capture backend logs into the in-memory sink (still to stderr) so the /logs
-	// page can show a live log stream. Do this first, to catch startup logs too.
+	// Windows services have no interactive stderr. Persist startup and runtime
+	// diagnostics under ProgramData before redirecting the standard logger.
+	if runtime.GOOS == "windows" {
+		logDir := filepath.Join(config.BaseDir(), "logs")
+		if err := os.MkdirAll(logDir, 0o700); err == nil {
+			if file, openErr := os.OpenFile(filepath.Join(logDir, "service.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); openErr == nil {
+				server.SetLogOutput(file)
+				defer file.Close()
+			} else {
+				fmt.Fprintf(os.Stderr, "[service] não foi possível abrir o log: %v\n", openErr)
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "[service] não foi possível criar diretório de logs: %v\n", err)
+		}
+	}
+	// Capture logs early so startup failures remain available in ProgramData.
 	server.StartLogCapture()
 
 	// Self-update bootstrap: swap in a staged binary, or count a post-swap boot
 	// attempt and roll back if the new build keeps dying. Must run before we open
 	// the stores or bind a port — this may end with "exit and let the start script
 	// relaunch me", and there is no point paying for either first.
-	action, upState := selfupdate.Bootstrap()
-	server.SetBootUpdateState(upState)
-	if action == selfupdate.Restart {
-		return selfupdate.ExitRestart
+	if runtime.GOOS != "windows" && os.Getenv("ARTEX_DISABLE_SELFUPDATE") != "1" {
+		action, upState := selfupdate.Bootstrap()
+		server.SetBootUpdateState(upState)
+		if action == selfupdate.Restart {
+			return selfupdate.ExitRestart
+		}
 	}
 
 	// surface which config file the binary reads (absolute, so `go run`'s relative
@@ -103,19 +132,17 @@ func run() int {
 	if abs, err := filepath.Abs(skillDir); err == nil {
 		skillDir = abs
 	}
-	restoreResult, err := server.ApplyPendingRestore(*dataDir, skillDir)
+	restoreResult, err := server.ApplyPendingRestore(dataDir, skillDir)
 	if err != nil {
 		log.Printf("[backup] 恢复文件替换未完成，终止本次启动等待重试：%v", err)
 		return 1
 	}
 	server.SetBootRestoreResult(restoreResult)
 
-	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	ctx, shutdown := shutdownContext(sigCtx)
 	defer shutdown(agent.AbortShutdown)
 
-	mgr, err := server.NewManager(*dataDir, *proxy)
+	mgr, err := server.NewManager(dataDir, proxy)
 	if err != nil {
 		log.Fatalf("open stores: %v", err)
 	}
@@ -124,21 +151,23 @@ func run() int {
 	// Surviving this long means a freshly swapped-in build actually works, so drop
 	// the upgrade marker and stop counting attempts. Until it fires, every boot
 	// increments the count and a build that keeps dying gets rolled back.
-	settle := time.AfterFunc(selfupdate.SettleDelay, selfupdate.Settle)
-	defer settle.Stop()
+	if runtime.GOOS != "windows" && os.Getenv("ARTEX_DISABLE_SELFUPDATE") != "1" {
+		settle := time.AfterFunc(selfupdate.SettleDelay, selfupdate.Settle)
+		defer settle.Stop()
+	}
 
 	log.Printf("[config] skill 目录: %s", skillDir)
 	log.Printf("[config] 工具资源限制: %s", toolguard.FromEnv().Summary())
-	srv := server.New(ctx, mgr, skillDir, *dataDir, config.BaseDir())
+	srv := server.New(ctx, mgr, skillDir, dataDir, config.BaseDir())
 	defer srv.Close()
 	httpSrv := &http.Server{
-		Addr:              *addr,
+		Addr:              addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	go func() {
-		log.Printf("ARTEX %s backend listening on %s (data=%s, workers=%d)", version, *addr, *dataDir, mgr.Workers())
+		log.Printf("ARTEX %s backend listening on %s (data=%s, workers=%d)", version, addr, dataDir, mgr.Workers())
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("serve: %v", err)
 		}

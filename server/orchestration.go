@@ -38,23 +38,50 @@ func jsonResult(v any) (actool.Result, error) {
 // decides who actually sees any of them.
 //
 //nolint:unused // used as the hostTools provider in wireAgentAugment
+func appendCustomHostTools(base, custom []actool.CoreTool) ([]actool.CoreTool, map[string]bool) {
+	out := append([]actool.CoreTool(nil), base...)
+	seen := make(map[string]struct{}, len(base)+len(custom))
+	for _, t := range base {
+		if t != nil {
+			seen[strings.ToLower(strings.TrimSpace(t.Name()))] = struct{}{}
+		}
+	}
+	appended := make(map[string]bool, len(custom))
+	for _, t := range custom {
+		if t == nil {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(t.Name()))
+		if _, exists := seen[name]; exists {
+			log.Printf("[custom-tool] duplicate host tool name %q ignored; existing system tool wins", t.Name())
+			continue
+		}
+		seen[name] = struct{}{}
+		appended[name] = true
+		out = append(out, t)
+	}
+	return out, appended
+}
+
 func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	tools := append(s.m.HostTools(), s.orchestrationTools()...)
 	tools = append(tools, s.findingRetestTools()...)
 	tools = append(tools, s.platformTools()...) // 平台操作工具(建改 skill/工具/MCP，给 Auto 用)
+	rememberHostToolNames(tools)
 	custom, err := s.customTools()
 	if err != nil {
 		log.Printf("[custom-tool] 加载失败: %v", err)
 		return tools, nil
 	}
-	tools = append(tools, custom...)
-	// deferred custom tools → name -> its bound agent keys. ToolAugment turns a
-	// name into a deferred entry only for agents it's actually bound to (so we don't
-	// advertise a tool the per-agent binding will drop from the callable set).
+	var customNames map[string]bool
+	tools, customNames = appendCustomHostTools(tools, custom)
+	// deferred custom tools → name -> its bound agent keys. Only advertise names
+	// whose custom registration survived reserved-name and collision filtering.
 	deferred := map[string][]string{}
 	rows, _ := s.m.pg.ListCustomTools()
 	for _, t := range rows {
-		if t.Deferred && t.Enabled {
+		key := strings.ToLower(strings.TrimSpace(t.Key))
+		if t.Deferred && t.Enabled && customNames[key] {
 			deferred[t.Key] = t.Agents
 		}
 	}

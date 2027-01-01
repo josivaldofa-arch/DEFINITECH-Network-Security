@@ -99,6 +99,7 @@ type stdioMCPClient struct {
 	closeCh chan struct{}
 	once    sync.Once
 	cmd         *exec.Cmd
+	managed     *toolguard.ManagedProcess
 	stream      *sandbox.StreamSession
 	stdin       io.Closer
 	stderr      *tailBuffer
@@ -163,15 +164,18 @@ func newStdioMCPClient(ctx context.Context, server, workDir, command string, env
 	}
 	stderr := newTailBuffer(4096)
 	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
+	managed, err := toolguard.StartManagedProcess(cmd)
+	if err != nil {
 		return nil, err
 	}
+	cmd = managed.Command()
 	c := &stdioMCPClient{
 		server:  server,
 		w:       stdin,
 		pending: map[int]chan stdioRPCResponse{},
 		closeCh: make(chan struct{}),
 		cmd:     cmd,
+		managed: managed,
 		stdin:   stdin,
 		stderr:  stderr,
 	}
@@ -506,7 +510,9 @@ func (c *stdioMCPClient) Close() error {
 		if c.stream != nil {
 			_ = c.stream.Close()
 		}
-		if c.cmd != nil && c.cmd.Process != nil {
+		if c.managed != nil {
+			_ = c.managed.Close()
+		} else if c.cmd != nil && c.cmd.Process != nil {
 			_ = c.cmd.Process.Kill()
 			_ = c.cmd.Wait()
 		}

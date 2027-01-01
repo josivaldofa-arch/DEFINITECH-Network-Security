@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/guard"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/internal/sandbox"
 	"github.com/Autumn-27/artex/internal/toolguard"
@@ -33,6 +34,7 @@ type MainAgent struct {
 	proxyAddrFn     func() string
 	proxyCACert     string                                 // recording proxy's CA cert path (HTTPS verify)
 	webSearch       WebSearchOpts                          // web_search tool backend selection (off by default)
+	guard           *guard.Guard
 	workDir         string                                 // shared work dir (surfaced in prompt as artifact-output target)
 	steerWork       func(intentID int64, msg string) error // engine callback: steer a running work (nil = off)
 	nonStreamingFn  func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
@@ -83,6 +85,9 @@ func (m *MainAgent) SetProxyProvider(fn func() string) { m.proxyAddrFn = fn }
 // SetWebSearch selects the web_search backend for the main agent (off by default).
 func (m *MainAgent) SetWebSearch(o WebSearchOpts) { m.webSearch = o }
 
+// SetGuard attaches the mandatory task security boundary to every main-agent turn.
+func (m *MainAgent) SetGuard(g *guard.Guard) { m.guard = g }
+
 // SetSteerWork wires the engine callback that lets the main agent's steer_work
 // tool inject a mid-run course-correction into a running work (nil = tool off).
 func (m *MainAgent) SetSteerWork(fn func(intentID int64, msg string) error) { m.steerWork = fn }
@@ -117,6 +122,20 @@ func mainAgentSystem(goal, dataDir, workDir string) string {
 // text / result) so the main-agent session shows its work — exactly like the
 // worker/planner sessions — not just the final answer.
 func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.AssetStore, ts *db.ExplorationStore, goal, message string, emit func(db.Activity), notify, resume func(), notifyGoal, notifyHint func([]string)) (string, error) {
+	taskKey := ""
+	if taskID > 0 {
+		taskKey = strconv.FormatInt(taskID, 10)
+	}
+	taskEmit := func(a db.Activity) {
+		if emit != nil {
+			a.Worker = "mainagent"
+			emit(a)
+		}
+	}
+	ctx = intercept.WithTaskContext(ctx, taskKey, "mainagent", taskEmit)
+	if m.guard != nil {
+		ctx = WithSessionHooks(ctx, m.guard.Hooks())
+	}
 	tsx := NewToolSet(ts, "human")
 	tsx.SetFindingRecorder(m.findingRecorder)
 	if as != nil {
@@ -227,7 +246,7 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 	}
 	enableNoa(&opts, m.noaEnabledFn, m.workDir, noaSession, noaWarn(noaSession))
 	ctx = attachSideCapture(ctx, &opts)
-	s := newAgentSession(opts)
+	s := newAgentSession(ctx, opts)
 	defer s.Close()
 	// reload the prior conversation from the transcript so the agent has context
 	// across turns (each Chat is a fresh session; without this it can't see earlier

@@ -52,7 +52,7 @@ func TestAgentSessionUsesConfiguredWebFetch(t *testing.T) {
 			}))
 			defer server.Close()
 			provider := &fetchFixtureProvider{t: t, url: server.URL}
-			session := newAgentSession(agentcore.Options{
+			session := newAgentSession(t.Context(), agentcore.Options{
 				Provider: provider, NonStreaming: true, EnableWebFetch: true,
 				PermissionMode: permission.ModeBypass, MaxTurns: 3,
 			})
